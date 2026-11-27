@@ -59,7 +59,7 @@ func TestImportStatus(t *testing.T) {
 	st := im.Status()
 	require.True(t, st.Started.IsZero())
 	require.Len(t, st.Steps, 9)
-	require.Equal(t, StepStatus{Name: "adProcessed", State: "pending"}, st.Steps[0])
+	require.Equal(t, StepStatus{Name: "sync", State: "pending"}, st.Steps[0])
 	require.Nil(t, st.Running)
 	require.NoError(t, im.SetWorkers(3), "a number set before Run applies to its kinds")
 

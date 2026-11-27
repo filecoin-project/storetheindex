@@ -40,9 +40,9 @@ const (
 
 // stepNames are the names of an import's steps, in the order they run
 var stepNames = []string{
+	stepSync,
 	stepAdProcessed,
 	stepAdSkipReason,
-	stepSync,
 	stepProviders,
 	stepSyncRecheck,
 	stepRecords,
@@ -234,6 +234,35 @@ func stepState(st State, i int) string {
 // Run runs the import and returns nil once it is done. It resumes from the
 // state in ds: a step that is done is skipped, and the step that was running
 // resumes from its progress.
+//
+// The source keeps ingesting while the import runs. The order of the steps
+// keeps the destination consistent once it ingests what the source took
+// in meanwhile:
+//
+//  1. The /sync entries are copied first. Each names, for its publisher,
+//     the ad that the destination resumes after: it walks the publisher's
+//     chain back from the head, stops at the first ad with a processed or
+//     skipped marker, and processes the newer ones.
+//  2. The ad markers and skip reasons are copied next. Every ad up to a
+//     copied /sync ad was processed before the /sync copy, so its marker is
+//     copied too. An ad processed after the /sync copy has a marker when it
+//     was processed before the marker copy, and the destination's walk
+//     stops at it; without one, the destination processes it again. The
+//     ingester writes a skip reason before its marker and reads it only
+//     with a skipped marker, so a reason without its marker is harmless.
+//  3. The provider records are copied, and the /sync entries are checked
+//     again for publishers that a resync started on meanwhile (see
+//     recheckSync).
+//  4. The value store is copied last, so that it holds the data of every ad
+//     that a copied marker names. Its kinds change while they are copied:
+//     an ad processed after the /sync copy may be in one kind's copy and
+//     not in another's, and the destination ingests that ad again, which
+//     completes it. The records and the context map come first, and the
+//     records that the copied context map does not lead to are deleted
+//     before the multihashes are copied (see validateRecords). The
+//     multihashes come last: a context added while the value store is
+//     copied then leaves only multihash slots whose record is missing,
+//     which reads skip, rather than records that no multihash leads to.
 func (im *Import) Run(ctx context.Context) error {
 	ds, src, valueStore, validate := im.ds, im.src, im.valueStore, im.validate
 	st, err := LoadState(ctx, ds)
@@ -250,13 +279,13 @@ func (im *Import) Run(ctx context.Context) error {
 	}
 
 	dsTarget := dsstream.NewTarget(ds)
+	if err := r.copyKind(ctx, stepSync, importer.KindSync, src, dsTarget); err != nil {
+		return err
+	}
 	if err := r.copyKind(ctx, stepAdProcessed, importer.KindAdProcessed, src, dsTarget); err != nil {
 		return err
 	}
 	if err := r.copyKind(ctx, stepAdSkipReason, importer.KindAdSkipReason, src, dsTarget); err != nil {
-		return err
-	}
-	if err := r.copyKind(ctx, stepSync, importer.KindSync, src, dsTarget); err != nil {
 		return err
 	}
 	if err := r.copyKind(ctx, stepProviders, importer.KindProviders, src, dsTarget); err != nil {

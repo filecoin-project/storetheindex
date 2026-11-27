@@ -119,3 +119,27 @@ data. Finish the import with `migrate-in` first.
 `storetheindex daemon --force-incomplete-migration` starts it anyway, with a
 warning. Its data is then incomplete; use it only to inspect the stores. The
 flag also starts a daemon whose import state cannot be read.
+
+## What the new indexer holds after the import
+
+The existing indexer keeps ingesting while the import runs, so the copy is
+not a snapshot of one moment. The import copies its data in an order that
+lets the new indexer catch up by itself:
+
+1. First, for each publisher, the last advertisement that the existing
+   indexer has processed. The new indexer continues each publisher's chain
+   from there.
+2. Then the record of which advertisements were processed or skipped.
+   Advertisements processed after step 1 are either in this record, and
+   the new indexer does not process them again, or not, and it processes
+   them again.
+3. Then the provider records.
+4. Last, the index itself. It holds the data of every advertisement in
+   step 2's record. Changes the existing indexer made while it was copied
+   come from advertisements after step 1, which the new indexer ingests
+   again once it starts.
+
+Once the new indexer has started and caught up with its publishers, it
+holds what the existing indexer holds. Resynced providers are the
+exception: do not resync a provider by hand during the import, as the
+import does not see every change a resync makes.

@@ -7,6 +7,7 @@ import (
 	"math/rand/v2"
 	"net/http/httptest"
 	"slices"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -201,6 +202,41 @@ func TestRunResumes(t *testing.T) {
 	require.NoError(t, New(s.dstDS, none, s.dstVals.(importer.Target), true).Run(t.Context()))
 }
 
+// TestRunAdDuringSyncCopy processes an ad on the source just before the
+// /sync entries are copied, and checks that the destination has the marker
+// of the ad that its copied /sync entry names
+func TestRunAdDuringSyncCopy(t *testing.T) {
+	s := newTestStores(t)
+	ad := random.Cids(1)[0]
+	hooked := &testHookSource{Source: s.source, kind: importer.KindSync, hook: func() {
+		require.NoError(t, s.srcDS.DB.Put([]byte(dskey.AdProcessedPrefix+ad.String()), []byte{dskey.AdMarkerProcessed}, nil))
+		require.NoError(t, s.srcDS.DB.Put([]byte(dskey.SyncPrefix+"publisher-new"), ad.Bytes(), nil))
+	}}
+	require.NoError(t, New(s.dstDS, hooked, s.dstVals.(importer.Target), true, importer.WithStagger(0)).Run(t.Context()))
+
+	synced, err := s.dstDS.Get(t.Context(), datastore.NewKey(dskey.SyncPrefix+"publisher-new"))
+	require.NoError(t, err)
+	require.Equal(t, ad.Bytes(), synced)
+	marker, err := s.dstDS.Get(t.Context(), datastore.NewKey(dskey.AdProcessedPrefix+ad.String()))
+	require.NoError(t, err, "the ad that /sync names has no marker")
+	require.Equal(t, []byte{dskey.AdMarkerProcessed}, marker)
+}
+
+// testHookSource calls hook once, before it opens the first part of kind
+type testHookSource struct {
+	importer.Source
+	kind importer.Kind
+	hook func()
+	once sync.Once
+}
+
+func (s *testHookSource) OpenStream(ctx context.Context, kind importer.Kind, start, end []byte, hint uint64) ([]byte, importer.Stream, error) {
+	if kind == s.kind {
+		s.once.Do(s.hook)
+	}
+	return s.Source.OpenStream(ctx, kind, start, end, hint)
+}
+
 // testFirstStart records the start of the first part opened
 type testFirstStart struct {
 	importer.Source
@@ -250,7 +286,7 @@ func TestLoadStateNone(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, newState(), st)
 	require.Len(t, st.Steps, len(stepNames))
-	require.Equal(t, "adProcessed", st.Steps[0].Name)
+	require.Equal(t, "sync", st.Steps[0].Name)
 }
 
 // TestLoadStateOtherSteps checks that a stored state whose steps are not
