@@ -54,10 +54,11 @@ func TestServerServesDatastore(t *testing.T) {
 	c, err := importhttp.NewClient(s.URL(), testToken)
 	require.NoError(t, err)
 
-	_, entries, err := c.OpenStream(t.Context(), importer.KindProviders, nil, nil, 0)
+	_, stream, err := c.OpenStream(t.Context(), importer.KindProviders, nil, nil, 0)
 	require.NoError(t, err)
+	defer stream.Close()
 	var got []importer.Entry
-	for e, err := range entries {
+	for e, err := range stream.All() {
 		require.NoError(t, err)
 		got = append(got, importer.Entry{Key: append([]byte(nil), e.Key...), Value: append([]byte(nil), e.Value...)})
 	}
