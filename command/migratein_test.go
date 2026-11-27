@@ -137,6 +137,7 @@ func TestMigrateInArgs(t *testing.T) {
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty)...), "empty")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", filepath.Join(dir, "missing"))...), "token")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--workers", "-1")...), "--workers")
+	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--workers", "0")...), "--workers")
 	token := filepath.Join(dir, "token")
 	require.NoError(t, os.WriteFile(token, []byte("secret"), 0o600))
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", token, "--valuestore-options", filepath.Join(dir, "missing"))...), "pebble options")

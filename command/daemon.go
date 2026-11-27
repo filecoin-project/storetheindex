@@ -840,8 +840,8 @@ func checkMigration(ctx context.Context, cfg config.Datastore, force bool) error
 	}
 	defer func() { _ = ds.Close() }()
 	err = migrate.CheckFinished(ctx, ds)
-	if errors.Is(err, migrate.ErrUnfinished) && force {
-		log.Warnw("Starting on an import that is not done; its data is incomplete", "err", err)
+	if err != nil && force {
+		log.Warnw("Starting on an import that is not done, or whose state cannot be read; its data may be incomplete", "err", err)
 		return nil
 	}
 	return err

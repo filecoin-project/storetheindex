@@ -50,5 +50,15 @@ func TestCheckMigration(t *testing.T) {
 
 	require.ErrorIs(t, checkMigration(ctx, cfg, false), migrate.ErrUnfinished)
 	require.NoError(t, checkMigration(ctx, cfg, true), "forced")
+
+	// A state that cannot be read stops the daemon too, unless forced
+	badDir := t.TempDir()
+	bad, err := leveldb.NewDatastore(badDir, nil)
+	require.NoError(t, err)
+	require.NoError(t, bad.Put(ctx, datastore.NewKey(dskey.MigrateState), []byte("not json")))
+	require.NoError(t, bad.Close())
+	badCfg := config.Datastore{Dir: badDir, Type: "levelds"}
+	require.ErrorContains(t, checkMigration(ctx, badCfg, false), "decode")
+	require.NoError(t, checkMigration(ctx, badCfg, true), "forced")
 	require.Error(t, checkMigration(ctx, config.Datastore{Dir: dir, Type: "badger"}, false))
 }

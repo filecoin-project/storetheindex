@@ -67,7 +67,7 @@ storetheindex migrate-in \
 | `--source-url` | — | Base URL of the existing indexer to import from. |
 | `--token-file` | — | File holding the token. |
 | `--datastore-type` | `levelds` | Type of the new indexer's datastore. |
-| `--datastore-dir` | — | Directory of the new indexer's datastore (its `Datastore.Dir`). |
+| `--datastore-dir` | — | Directory of the new indexer's datastore (its `Datastore.Dir`). Give an absolute path: a relative one is read from the current directory, not from the indexer's config directory. |
 | `--valuestore-type` | `pebble` | Type of the new indexer's value store. |
 | `--valuestore-dir` | — | Directory of the new indexer's value store. |
 | `--valuestore-options` | — | Options file that the value store is opened with, so that the import writes it the same way. For pebble, its options file. |
@@ -106,4 +106,5 @@ datastore has started and is not done, so that it never runs on part of the
 data. Finish the import with `migrate-in` first.
 
 `storetheindex daemon --force-incomplete-migration` starts it anyway, with a
-warning. Its data is then incomplete; use it only to inspect the stores.
+warning. Its data is then incomplete; use it only to inspect the stores. The
+flag also starts a daemon whose import state cannot be read.

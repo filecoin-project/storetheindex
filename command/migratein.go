@@ -108,8 +108,8 @@ var MigrateInCmd = &cli.Command{
 }
 
 func migrateInAction(cctx *cli.Context) error {
-	if n := cctx.Int("workers"); n < 0 || n > importer.MaxWorkers {
-		return fmt.Errorf("--workers must be from 0 to %d", importer.MaxWorkers)
+	if n := cctx.Int("workers"); n < 1 || n > importer.MaxWorkers {
+		return fmt.Errorf("--workers must be from 1 to %d", importer.MaxWorkers)
 	}
 
 	b, err := os.ReadFile(cctx.Path("token-file"))
