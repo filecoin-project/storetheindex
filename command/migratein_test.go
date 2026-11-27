@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ipfs/go-datastore"
 	leveldb "github.com/ipfs/go-ds-leveldb"
 	logging "github.com/ipfs/go-log/v2"
 	"github.com/ipfs/go-test/random"
@@ -158,6 +159,10 @@ func TestMigrateIn(t *testing.T) {
 	for _, kind := range dsstream.Kinds {
 		require.Equal(t, entries(dsstream.NewSource(srcDS), kind), entries(dsstream.NewSource(dstDS), kind), kind)
 	}
+	// The datastore has this version, so the daemon does not upgrade it
+	version, err := dstDS.Get(t.Context(), datastore.NewKey(dsInfoPrefix+dsVersionKey))
+	require.NoError(t, err)
+	require.Equal(t, dsVersion, string(version))
 	for _, kind := range pebble.Kinds {
 		want := entries(srcVals.(importer.Source), kind)
 		require.NotEmpty(t, want, kind)

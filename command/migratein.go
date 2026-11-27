@@ -190,6 +190,11 @@ func migrateInAction(cctx *cli.Context) error {
 		return err
 	}
 	defer func() { _ = ds.Close() }()
+	// The import writes this version's keys, so the datastore is marked
+	// with it, and the daemon's first start has nothing to upgrade
+	if err := ds.Put(cctx.Context, datastore.NewKey(dsInfoPrefix+dsVersionKey), []byte(dsVersion)); err != nil {
+		return fmt.Errorf("cannot store the datastore version: %w", err)
+	}
 
 	vs, err := openMigrateValueStore(cctx.String("valuestore-type"), cctx.Path("valuestore-dir"), cctx.Path("valuestore-options"))
 	if err != nil {
