@@ -51,7 +51,10 @@ provider may be resynced by hand.
 ## On the new indexer
 
 Stop every service that uses the new indexer's stores (the indexer, and
-relayx when it serves the value store), then run:
+relayx when it serves the value store). The stores must be empty, or not
+exist yet: wipe the stores of an indexer that has run before. `migrate-in`
+refuses a datastore or value store that holds any data, unless an import
+into them has started, which it then resumes. Then run:
 
 ```sh
 storetheindex migrate-in \

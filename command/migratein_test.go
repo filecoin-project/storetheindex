@@ -398,3 +398,67 @@ func TestMigrateInStalledSource(t *testing.T) {
 	require.ErrorContains(t, err, "the sender sent no data for 50ms")
 	require.ErrorContains(t, err, "run it again to resume")
 }
+
+// TestMigrateInNonEmptyStores checks that an import that has not started
+// refuses stores that hold data, and that a started one resumes into them
+func TestMigrateInNonEmptyStores(t *testing.T) {
+	ctx := t.Context()
+	newStores := func(t *testing.T, ds func(*leveldb.Datastore), vs func(indexer.Interface)) []string {
+		dir := t.TempDir()
+		token := filepath.Join(dir, "token")
+		require.NoError(t, os.WriteFile(token, []byte("secret"), 0o600))
+		dsDir, vsDir := filepath.Join(dir, "ds"), filepath.Join(dir, "pebble")
+		d, err := leveldb.NewDatastore(dsDir, nil)
+		require.NoError(t, err)
+		ds(d)
+		require.NoError(t, d.Close())
+		v, err := pebble.New(vsDir, nil)
+		require.NoError(t, err)
+		vs(v)
+		require.NoError(t, v.Close())
+		// The source does not answer: an import that starts stops after
+		// the retry window
+		return []string{"--source-url", "http://127.0.0.1:1", "--token-file", token,
+			"--datastore-dir", dsDir, "--valuestore-dir", vsDir,
+			"--status-listen", "", "--retry-window", "1ms", "--worker-stagger", "0"}
+	}
+	put := func(key, value string) func(*leveldb.Datastore) {
+		return func(d *leveldb.Datastore) {
+			require.NoError(t, d.Put(ctx, datastore.NewKey(key), []byte(value)))
+		}
+	}
+	noDS := func(*leveldb.Datastore) {}
+	noVS := func(indexer.Interface) {}
+	withValue := func(v indexer.Interface) {
+		require.NoError(t, v.Put(indexer.Value{ProviderID: random.Peers(1)[0], ContextID: []byte("ctx"), MetadataBytes: []byte("md")}, random.Multihashes(1)...))
+	}
+	started := func(d *leveldb.Datastore) {
+		put(dskey.SyncPrefix+"publisher", "ad")(d)
+		put(dskey.MigrateState, `{"started":"2026-11-26T10:00:00Z","steps":[`+
+			`{"name":"sync"},{"name":"adProcessed"},{"name":"adSkipReason"},{"name":"providers"},{"name":"syncRecheck"},`+
+			`{"name":"records"},{"name":"contextMap"},{"name":"validate"},{"name":"multihashes"}]}`)(d)
+	}
+
+	for _, tc := range []struct {
+		name string
+		ds   func(*leveldb.Datastore)
+		vs   func(indexer.Interface)
+		err  string
+	}{
+		{"datastore with data", put(dskey.SyncPrefix+"publisher", "ad"), noVS, "the datastore already holds data, such as /sync/publisher"},
+		{"value store with data", noDS, withValue, "the value store already holds data"},
+		{"only the datastore version", put(dsInfoPrefix+dsVersionKey, dsVersion), noVS, "the datastore already holds data, such as /dsInfo/version"},
+		{"empty stores", noDS, noVS, ""},
+		{"started import", started, withValue, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := testMigrateIn(t, newStores(t, tc.ds, tc.vs)...)
+			if tc.err != "" {
+				require.ErrorContains(t, err, tc.err)
+				return
+			}
+			// The import starts, and stops at the source that does not answer
+			require.ErrorContains(t, err, "run it again to resume")
+		})
+	}
+}

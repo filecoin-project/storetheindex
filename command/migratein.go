@@ -190,17 +190,16 @@ func migrateInAction(cctx *cli.Context) error {
 		return err
 	}
 	defer func() { _ = ds.Close() }()
-	// The import writes this version's keys, so the datastore is marked
-	// with it, and the daemon's first start has nothing to upgrade
-	if err := ds.Put(cctx.Context, datastore.NewKey(dsInfoPrefix+dsVersionKey), []byte(dsVersion)); err != nil {
-		return fmt.Errorf("cannot store the datastore version: %w", err)
-	}
 
 	vs, err := openMigrateValueStore(cctx.String("valuestore-type"), cctx.Path("valuestore-dir"), cctx.Path("valuestore-options"))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = vs.Close() }()
+
+	if err := checkMigrateStores(cctx.Context, ds, vs.(importer.Source)); err != nil {
+		return err
+	}
 
 	im := migrate.New(ds, src, vs.(importer.Target), cctx.Bool("validate-records"),
 		importer.WithWorkers(workers),
@@ -230,6 +229,12 @@ func migrateInAction(cctx *cli.Context) error {
 	err = im.Run(cctx.Context)
 	if err != nil {
 		return fmt.Errorf("the import stopped; run it again to resume: %w", err)
+	}
+	// The import wrote this version's keys, so the datastore is marked with
+	// it, and the daemon's first start has nothing to upgrade. A run that
+	// fails here leaves a done import, whose next run stores it.
+	if err := ds.Put(cctx.Context, datastore.NewKey(dsInfoPrefix+dsVersionKey), []byte(dsVersion)); err != nil {
+		return fmt.Errorf("cannot store the datastore version: %w", err)
 	}
 
 	log.Info("Import done")
@@ -322,6 +327,46 @@ func logMigrateStatus(ctx context.Context, im *migrate.Import, interval time.Dur
 		}
 		log.Infow("Import progress", kv...)
 	}
+}
+
+// checkMigrateStores refuses stores that hold any data when no import into
+// them has started, so that an import never writes over an indexer's own
+// data: an indexer's stores must be wiped before an import into them. A
+// started import resumes into the stores it wrote. vs is the value store,
+// read through its import source.
+func checkMigrateStores(ctx context.Context, ds datastore.Batching, vs importer.Source) error {
+	st, err := migrate.LoadState(ctx, ds)
+	if err != nil || !st.Started.IsZero() {
+		return err
+	}
+	key, err := firstKey(ctx, ds)
+	if err != nil {
+		return err
+	}
+	if key != "" {
+		return fmt.Errorf("the datastore already holds data, such as %s; an import starts with empty stores", key)
+	}
+	for _, kind := range pebble.Kinds {
+		// The first entry of the kind's first part, if any, is data
+		found, err := func() (bool, error) {
+			_, stream, err := vs.OpenStream(ctx, kind, nil, nil, 0)
+			if err != nil {
+				return false, err
+			}
+			defer func() { _ = stream.Close() }()
+			for _, err := range stream.All() {
+				return err == nil, err
+			}
+			return false, nil
+		}()
+		if err != nil {
+			return fmt.Errorf("cannot read the value store: %w", err)
+		}
+		if found {
+			return fmt.Errorf("the value store already holds data, such as its %s; an import starts with empty stores", kind)
+		}
+	}
+	return nil
 }
 
 // openMigrateDatastore opens the datastore of type dsType at dir, which an

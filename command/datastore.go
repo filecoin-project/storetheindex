@@ -264,6 +264,22 @@ func deletePrefix(ctx context.Context, ds datastore.Batching, prefix string) (in
 // Datastore.Dir and Indexer.ValueStoreDir: a leading ~ is the home
 // directory, and a relative path is under the config root
 // ($STORETHEINDEX_PATH, or ~/.storetheindex)
+// firstKey returns the first key of ds, or "" when ds is empty
+func firstKey(ctx context.Context, ds datastore.Datastore) (string, error) {
+	results, err := ds.Query(ctx, query.Query{KeysOnly: true})
+	if err != nil {
+		return "", fmt.Errorf("cannot read the datastore: %w", err)
+	}
+	defer func() { _ = results.Close() }()
+	for res := range results.Next() {
+		if res.Error != nil {
+			return "", fmt.Errorf("cannot read the datastore: %w", res.Error)
+		}
+		return res.Key, nil
+	}
+	return "", nil
+}
+
 func migrateStoreDir(dir string) (string, error) {
 	if dir == "" {
 		return "", errors.New("a store directory is empty")
