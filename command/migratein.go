@@ -111,6 +111,16 @@ var MigrateInCmd = &cli.Command{
 			Usage: "How long a part may keep failing before the import stops",
 			Value: importer.DefaultRetryWindow,
 		},
+		&cli.StringFlag{
+			Name:  "log-level",
+			Usage: "Log level of the import's own logs: its progress, warnings and errors",
+			Value: "info",
+		},
+		&cli.StringFlag{
+			Name:  "log-level-other",
+			Usage: "Log level of the other loggers",
+			Value: "error",
+		},
 		&cli.IntFlag{
 			Name: "max-key-bytes",
 			Usage: "Most bytes of a key that the import accepts. A longer key stops the import. " +
@@ -122,6 +132,9 @@ var MigrateInCmd = &cli.Command{
 }
 
 func migrateInAction(cctx *cli.Context) error {
+	if err := setMigrateLogLevels(cctx); err != nil {
+		return err
+	}
 	workers := cctx.Int("workers")
 	if workers < 1 || workers > importer.MaxWorkers {
 		return fmt.Errorf("--workers must be from 1 to %d", importer.MaxWorkers)

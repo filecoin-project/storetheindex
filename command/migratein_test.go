@@ -18,6 +18,7 @@ import (
 	"time"
 
 	leveldb "github.com/ipfs/go-ds-leveldb"
+	logging "github.com/ipfs/go-log/v2"
 	"github.com/ipfs/go-test/random"
 	"github.com/ipni/go-indexer-core"
 	"github.com/ipni/go-indexer-core/importer"
@@ -32,6 +33,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
+	"go.uber.org/zap/zapcore"
 )
 
 // testMigrateIn runs the migrate-in command with args
@@ -329,4 +331,36 @@ func TestMigrateStatusHandler(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 	require.Contains(t, string(body), "migrate_workers")
+}
+
+// TestMigrateInLogLevels checks that migrate-in logs its own info lines by
+// default, keeps a level from the environment, and refuses a bad level
+func TestMigrateInLogLevels(t *testing.T) {
+	enabled := func(name string) bool {
+		return logging.Logger(name).Desugar().Core().Enabled(zapcore.InfoLevel)
+	}
+	t.Cleanup(func() { _ = logging.SetLogLevel("*", "error") })
+	// --workers 0 fails after the levels are set
+	dir := t.TempDir()
+	args := []string{"--source-url", "http://127.0.0.1:1", "--token-file", filepath.Join(dir, "token"),
+		"--datastore-dir", filepath.Join(dir, "ds"), "--valuestore-dir", filepath.Join(dir, "pebble"), "--workers", "0"}
+
+	t.Setenv("GOLOG_LOG_LEVEL", "")
+	require.NoError(t, logging.SetLogLevel("*", "error"))
+	require.ErrorContains(t, testMigrateIn(t, args...), "--workers")
+	require.True(t, enabled("indexer/migrate"))
+	require.True(t, enabled("indexer"))
+	require.False(t, enabled("store/pebble"))
+
+	// A level from the environment is kept
+	t.Setenv("GOLOG_LOG_LEVEL", "error")
+	require.NoError(t, logging.SetLogLevel("*", "error"))
+	require.ErrorContains(t, testMigrateIn(t, args...), "--workers")
+	require.False(t, enabled("indexer/migrate"))
+
+	// unless a flag is given
+	require.ErrorContains(t, testMigrateIn(t, append(args, "--log-level", "info")...), "--workers")
+	require.True(t, enabled("indexer/migrate"))
+
+	require.ErrorContains(t, testMigrateIn(t, append(args, "--log-level", "loud")...), "--log-level")
 }

@@ -697,6 +697,27 @@ func createValueStore(ctx context.Context, cfgIndexer config.Indexer) (indexer.I
 	return vs, minKeyLen, dir, nil
 }
 
+// migrateLoggers are the loggers of the import's own logs
+var migrateLoggers = []string{"indexer", "indexer/migrate"}
+
+// setMigrateLogLevels sets the log levels of --log-level and
+// --log-level-other. A GOLOG_LOG_LEVEL in the environment is kept unless
+// either flag is given.
+func setMigrateLogLevels(cctx *cli.Context) error {
+	if os.Getenv("GOLOG_LOG_LEVEL") != "" && !cctx.IsSet("log-level") && !cctx.IsSet("log-level-other") {
+		return nil
+	}
+	if err := logging.SetLogLevel("*", cctx.String("log-level-other")); err != nil {
+		return fmt.Errorf("bad --log-level-other: %w", err)
+	}
+	for _, name := range migrateLoggers {
+		if err := logging.SetLogLevel(name, cctx.String("log-level")); err != nil {
+			return fmt.Errorf("bad --log-level: %w", err)
+		}
+	}
+	return nil
+}
+
 func setLoggingConfig(cfgLogging config.Logging) error {
 	// Set overall log level.
 	err := logging.SetLogLevel("*", cfgLogging.Level)
