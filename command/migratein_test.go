@@ -370,3 +370,22 @@ func TestMigrateInLogLevels(t *testing.T) {
 
 	require.ErrorContains(t, testMigrateIn(t, append(args, "--log-level", "loud")...), "--log-level")
 }
+
+// TestMigrateInStalledSource checks that a source that sends a part's
+// headers and then nothing stops the import after the retry window
+func TestMigrateInStalledSource(t *testing.T) {
+	stalled := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer stalled.Close()
+	dir := t.TempDir()
+	token := filepath.Join(dir, "token")
+	require.NoError(t, os.WriteFile(token, []byte("secret"), 0o600))
+	err := testMigrateIn(t, "--source-url", stalled.URL, "--token-file", token,
+		"--datastore-dir", filepath.Join(dir, "ds"), "--valuestore-dir", filepath.Join(dir, "pebble"),
+		"--status-listen", "", "--idle-timeout", "50ms", "--retry-window", "300ms", "--worker-stagger", "0")
+	require.ErrorContains(t, err, "the sender sent no data for 50ms")
+	require.ErrorContains(t, err, "run it again to resume")
+}

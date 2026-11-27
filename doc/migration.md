@@ -78,6 +78,7 @@ storetheindex migrate-in \
 | `--no-workers` | off | Start with no workers: the import copies nothing until `PUT /migrate/v1/workers` on the status port sets their number (see below). Needs `--status-listen`; not with `--workers`. |
 | `--worker-stagger` | `300ms` | Time between the starts of new workers. |
 | `--retry-window` | `30m` | How long a part may keep failing, for example while the existing indexer restarts, before the import stops. |
+| `--idle-timeout` | `5m` | How long a part may send no data before the import gives up on it and requests it again; the retry window then applies. The existing indexer sends what it has at least every 30 seconds while it finds data, so this only has to cover the longest time it reads without finding any. |
 | `--log-level` | `info` | Log level of the import's own logs: its progress lines, warnings and errors. |
 | `--log-level-other` | `error` | Log level of every other logger. Without either flag, a `GOLOG_LOG_LEVEL` in the environment sets the levels instead. |
 | `--max-key-bytes` | `4096` | Longest key the import accepts, in bytes. A longer key stops the import with an error. It must be at least the existing indexer's `Import.MaxKeyBytes`; raise both if the existing indexer logs that it left out keys that should be copied. |

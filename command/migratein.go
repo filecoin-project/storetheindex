@@ -34,6 +34,13 @@ var listenMigrateStatus = net.Listen
 // headerTimeout is how long the import waits for a part's headers
 const headerTimeout = time.Minute
 
+// dialTimeout is how long the import waits for a connection to the source,
+// and tlsHandshakeTimeout for its TLS handshake
+const (
+	dialTimeout         = 30 * time.Second
+	tlsHandshakeTimeout = 10 * time.Second
+)
+
 var MigrateInCmd = &cli.Command{
 	Name:  "migrate-in",
 	Usage: "Import another indexer's data into this indexer's stores",
@@ -121,6 +128,12 @@ var MigrateInCmd = &cli.Command{
 			Usage: "Log level of the other loggers",
 			Value: "error",
 		},
+		&cli.DurationFlag{
+			Name: "idle-timeout",
+			Usage: "How long a part may send no data before the import gives up on it and retries it. " +
+				"It must be longer than the existing indexer can read without sending an entry",
+			Value: importhttp.DefaultIdleTimeout,
+		},
 		&cli.IntFlag{
 			Name: "max-key-bytes",
 			Usage: "Most bytes of a key that the import accepts. A longer key stops the import. " +
@@ -166,6 +179,7 @@ func migrateInAction(cctx *cli.Context) error {
 		// default number of workers
 		importhttp.WithHTTPClient(newImportHTTPClient(cctx.Int("workers"))),
 		importhttp.WithClientMaxKeyBytes(cctx.Int("max-key-bytes")),
+		importhttp.WithClientIdleTimeout(cctx.Duration("idle-timeout")),
 	)
 	if err != nil {
 		return err
@@ -227,6 +241,8 @@ func newImportHTTPClient(workers int) *http.Client {
 	protocols.SetHTTP1(true)
 	return &http.Client{Transport: &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: dialTimeout}).DialContext,
+		TLSHandshakeTimeout:   tlsHandshakeTimeout,
 		ResponseHeaderTimeout: headerTimeout,
 		MaxIdleConnsPerHost:   workers,
 		Protocols:             &protocols,
