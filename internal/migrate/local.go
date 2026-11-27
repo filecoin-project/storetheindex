@@ -21,26 +21,24 @@ var log = logging.Logger("indexer/migrate")
 //
 // The source sends no /sync entry whose ad is marked for resync, since the
 // destination's sync would stop at that ad and never process it (see
-// dsstream). The first pass, the Sync step, leaves out the publishers that
-// are in a resync when it reads them. This second pass, after the provider
-// records, reads the source's /sync entries again and drops each copied
-// entry whose publisher the source no longer sends: those whose resync
-// started after the first pass. Together, the destination keeps a /sync
-// entry only for a publisher that was in a resync at neither pass.
+// dsstream). The first pass, the Sync step, leaves out the publishers whose
+// /sync ad is marked for resync when it reads them. This second pass, after
+// the provider records, reads the source's /sync entries again and drops
+// each copied entry whose publisher the source no longer sends: those whose
+// /sync ad was marked for resync after the first pass.
 //
-// Dropping an entry is always safe: without it, the destination walks the
-// publisher's whole chain and processes every ad that has no processed or
-// skipped marker. A publisher whose entry moved on to a newer ad keeps its
-// copied entry: its newer ads have no markers on the destination, which
-// processes them.
+// It is a guard against a resync started by hand during the import, which
+// doc/migration.md forbids, and it does not cover every such resync:
+//   - It sees only the /sync ad's marker. A resync that has processed that
+//     ad again by the second pass names a processed ad, and keeps its entry.
+//   - A dropped entry makes the destination walk the publisher's chain back
+//     from its head, but it stops at the first ad with a processed or
+//     skipped marker, and goes at most FirstSyncDepth ads deep. Ads below
+//     that are not processed again, whatever the resync changed in them.
+//   - A resync that runs while the value store is copied is not seen.
 //
-// A resync that starts after the first pass and finishes before this one
-// keeps its entry, since the source sends it again. That is correct: a
-// resync processes the same ads again, so the copied markers and entry
-// still name processed ads, and what it changed is in the source's value
-// store, which is copied after this step. A resync that runs while the
-// value store is copied is not covered; the source must not be resynced
-// during an import (see doc/migration.md).
+// A publisher whose entry moved on to a newer ad keeps its copied entry: its
+// newer ads have no markers on the destination, which processes them.
 //
 // The step reads every /sync entry of the source again, one per publisher,
 // and keeps their keys in memory. It writes no progress: run again, it
