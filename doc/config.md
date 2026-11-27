@@ -363,7 +363,7 @@ restart.
 | --- | --- | --- |
 | `ListenAddr` | `""` (off) | Listen address, a multiaddr such as `/ip4/0.0.0.0/tcp/3006` or a `host:port`. `""` or `"none"` leaves the sender off. |
 | `TokenFile` | — | Path of a file holding the token. Required when the sender is on; the daemon does not start without it. Whitespace around the token is ignored. |
-| `PartBytes` | `0` | Roughly how many bytes of keys and values each part holds. `0` uses the default of 128 MiB. |
+| `PartBytes` | `0` | Size of the parts the sender serves, in bytes of keys and values. A part is stopped after twice this many bytes and continued by a new request. The datastore's parts hold at most about 1 MiB each, or about `PartBytes` when it is smaller. `0` uses the default of 128 MiB. |
 
 ---
 

@@ -21,8 +21,11 @@ type Import struct {
 	// request must carry as "Authorization: Bearer <token>". It is required
 	// when the sender is on. Whitespace around the token is ignored.
 	TokenFile string
-	// PartBytes is about how many bytes of keys and values each part that
-	// the sender opens holds. 0 uses the default of 128 MiB.
+	// PartBytes is the size hint of the parts that the sender opens: a part
+	// is stopped, and continued by a new request, after twice that many
+	// bytes of keys and values. The datastore's parts hold at most about
+	// 1 MiB each, or about PartBytes when it is smaller. 0 uses the default
+	// of 128 MiB.
 	PartBytes uint64
 }
 
