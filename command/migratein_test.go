@@ -63,7 +63,7 @@ func TestMigrateIn(t *testing.T) {
 		require.NoError(t, srcDS.DB.Put([]byte(dskey.AdProcessedPrefix+c.String()), []byte{dskey.AdMarkerProcessed}, nil))
 		require.NoError(t, srcDS.DB.Put([]byte(dskey.ProviderInfoPath+fmt.Sprintf("/provider-%d", i)), []byte("info"), nil))
 	}
-	dsSender, err := importsender.New("127.0.0.1:0", srcDS, token, 16<<10)
+	dsSender, err := importsender.New("127.0.0.1:0", srcDS, token, 16<<10, 0)
 	require.NoError(t, err)
 
 	srcVals, err := pebble.New(filepath.Join(dir, "src-pebble"), nil)
@@ -209,6 +209,7 @@ func TestMigrateInArgs(t *testing.T) {
 	args := slices.Clone(base)
 	args[slices.Index(args, "--source-url")+1] = "http://%"
 	require.ErrorContains(t, testMigrateIn(t, append(args, "--token-file", token)...), "URL")
+	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", token, "--max-key-bytes", "0")...), "key limit")
 }
 
 // TestMigrateInRelativeDirs checks that relative store directories are

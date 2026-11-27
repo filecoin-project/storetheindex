@@ -111,6 +111,12 @@ var MigrateInCmd = &cli.Command{
 			Usage: "How long a part may keep failing before the import stops",
 			Value: importer.DefaultRetryWindow,
 		},
+		&cli.IntFlag{
+			Name: "max-key-bytes",
+			Usage: "Most bytes of a key that the import accepts. A longer key stops the import. " +
+				"It must be at least the existing indexer's Import.MaxKeyBytes",
+			Value: importhttp.DefaultMaxKeyBytes,
+		},
 	},
 	Action: migrateInAction,
 }
@@ -146,6 +152,7 @@ func migrateInAction(cctx *cli.Context) error {
 		// With --no-workers, the client keeps idle connections for the
 		// default number of workers
 		importhttp.WithHTTPClient(newImportHTTPClient(cctx.Int("workers"))),
+		importhttp.WithClientMaxKeyBytes(cctx.Int("max-key-bytes")),
 	)
 	if err != nil {
 		return err
