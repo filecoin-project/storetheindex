@@ -110,7 +110,12 @@ func TestImportOverHTTP(t *testing.T) {
 	proxy := httptest.NewServer(mux)
 	defer proxy.Close()
 
-	remote, err := importhttp.NewClient(proxy.URL, testImportToken, importhttp.WithHTTPClient(proxy.Client()))
+	// The client opens a new connection for each request. With connections
+	// kept alive, the test's Go proxy now and then closes its connection to
+	// a sender in the middle of a part, and Copy, which does not retry,
+	// fails on the cut-off part.
+	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	remote, err := importhttp.NewClient(proxy.URL, testImportToken, importhttp.WithHTTPClient(client))
 	require.NoError(t, err)
 
 	dstDS := openTestDatastore(t, t.TempDir())
