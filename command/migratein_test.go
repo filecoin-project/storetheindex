@@ -84,13 +84,19 @@ func TestMigrateIn(t *testing.T) {
 	valSender, err := importhttp.Listen("127.0.0.1:0", h)
 	require.NoError(t, err)
 
+	// The proxy is full duplex, as in dsstream's TestImportOverHTTP: a Go
+	// server otherwise closes a request's body once the response starts,
+	// which now and then cuts a part, and the import retries it
 	mux := http.NewServeMux()
 	route := func(prefix, to string) {
 		u, err := url.Parse(to)
 		require.NoError(t, err)
 		proxy := httputil.NewSingleHostReverseProxy(u)
 		proxy.FlushInterval = -1
-		mux.Handle(importhttp.PartPath+prefix, proxy)
+		mux.HandleFunc(importhttp.PartPath+prefix, func(w http.ResponseWriter, r *http.Request) {
+			_ = http.NewResponseController(w).EnableFullDuplex()
+			proxy.ServeHTTP(w, r)
+		})
 	}
 	route("ds/", testServe(t, dsSender))
 	route("vs/", testServe(t, valSender))
