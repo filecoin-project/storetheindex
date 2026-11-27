@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"iter"
 	"math/rand/v2"
 	"net/http/httptest"
 	"slices"
@@ -155,7 +154,7 @@ type testFailingSource struct {
 	opens atomic.Int64
 }
 
-func (s *testFailingSource) OpenStream(ctx context.Context, kind importer.Kind, start, end []byte, hint uint64) ([]byte, iter.Seq2[importer.Entry, error], error) {
+func (s *testFailingSource) OpenStream(ctx context.Context, kind importer.Kind, start, end []byte, hint uint64) ([]byte, importer.Stream, error) {
 	if kind == s.kind && s.opens.Add(1) > s.after {
 		return nil, nil, importer.PermanentError(errors.New("stopped"))
 	}
@@ -209,7 +208,7 @@ type testFirstStart struct {
 	opened atomic.Bool
 }
 
-func (s *testFirstStart) OpenStream(ctx context.Context, kind importer.Kind, start, end []byte, hint uint64) ([]byte, iter.Seq2[importer.Entry, error], error) {
+func (s *testFirstStart) OpenStream(ctx context.Context, kind importer.Kind, start, end []byte, hint uint64) ([]byte, importer.Stream, error) {
 	if s.opened.CompareAndSwap(false, true) {
 		s.first = start
 	}
