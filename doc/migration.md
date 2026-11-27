@@ -93,7 +93,10 @@ The status port answers:
 
 - `GET /migrate/v1/status`: each step of the import and whether it is
   pending, running or done, and for the running step its workers, parts
-  written and in flight, entries and bytes written, and retries.
+  written and in flight, entries and bytes written, retries, and the error
+  of the last part that failed and was retried (`lastRetryError`), which
+  shows why parts keep failing, for example a refused token. The progress
+  lines in the log show the same.
 - `PUT /migrate/v1/workers` with `{"n": 32}`: the number of parts read at
   once, from `0`, which pauses the import between parts, to `1024`. It
   applies to the running step and the steps after it, until the command

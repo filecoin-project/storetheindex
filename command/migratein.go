@@ -309,9 +309,13 @@ func logMigrateStatus(ctx context.Context, im *migrate.Import, interval time.Dur
 			continue
 		}
 		r := st.Running
-		log.Infow("Import progress", "step", step, "entries", r.Entries, "bytes", r.Bytes,
+		kv := []any{"step", step, "entries", r.Entries, "bytes", r.Bytes,
 			"partsWritten", r.PartsWritten, "partsInFlight", r.PartsInFlight, "retries", r.Retries,
-			"workers", r.Workers, "workersRunning", r.WorkersRunning)
+			"workers", r.Workers, "workersRunning", r.WorkersRunning}
+		if r.LastRetryError != "" {
+			kv = append(kv, "lastRetryError", r.LastRetryError)
+		}
+		log.Infow("Import progress", kv...)
 	}
 }
 
