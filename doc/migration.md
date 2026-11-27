@@ -69,8 +69,8 @@ storetheindex migrate-in \
 | `--datastore-type` | `levelds` | Type of the new indexer's datastore. |
 | `--datastore-dir` | — | Directory of the new indexer's datastore (its `Datastore.Dir`). Give an absolute path: a relative one is read from the current directory, not from the indexer's config directory. |
 | `--valuestore-type` | `pebble` | Type of the new indexer's value store. |
-| `--valuestore-dir` | — | Directory of the new indexer's value store. |
-| `--valuestore-options` | — | Options file that the value store is opened with, so that the import writes it the same way. For pebble, its options file. |
+| `--valuestore-dir` | — | Directory of the new indexer's value store, as an absolute path. |
+| `--valuestore-options` | — | Options file that the value store is opened with, so that the import writes it the same way. For pebble, its options file. Without it the import writes with Pebble's default options; the data is the same, only how it is laid out on disk may differ. |
 | `--validate-records` | `true` | After copying, delete the records left behind by data that changed on the existing indexer during the import. It reads every record and can take hours on a large store. With `--validate-records=false` those records stay until a later cleanup; turning it off on a run that resumes part way through the check skips the rest of it. |
 | `--status-listen` | `127.0.0.1:3010` | Address of the import's status port (see below). Empty turns it off. |
 | `--console-interval` | `30s` | Time between two lines of progress in the log. `0` turns them off. |
