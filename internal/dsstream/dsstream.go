@@ -133,7 +133,9 @@ func (src source) OpenStream(
 	}
 
 	// The rest of the part after the sample, none when the sample is the
-	// whole part
+	// whole part. With clusterLen the sample always is the whole part, so
+	// an open part holds at most about 1 MiB; the rest is read only for
+	// clusters of more than one key.
 	var rest *util.Range
 	if next != nil {
 		rest = &util.Range{Start: dsKey(prefix, next), Limit: kindEnd}

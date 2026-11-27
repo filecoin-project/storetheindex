@@ -19,9 +19,9 @@ import (
 // Sync syncs the datastore.
 //
 // An entry that breaks its kind's wire encoding is a permanent error, and so
-// is a failed write:
-//   - a key is not empty and has no '/';
-//   - a value is not empty;
+// is a failed write. An entry keeps the encoding when:
+//   - its key is not empty and has no '/';
+//   - its value is not empty;
 //   - a marker's status is processed (1) or skipped (3).
 func NewTarget(ds datastore.Batching) importer.Target {
 	return target{ds: ds}

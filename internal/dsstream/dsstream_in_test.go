@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	leveldb "github.com/ipfs/go-ds-leveldb"
+	"github.com/ipfs/go-test/random"
 	"github.com/ipni/go-indexer-core/importer"
 	"github.com/ipni/go-indexer-core/importer/importertest"
 	"github.com/ipni/go-indexer-core/importer/storeutil"
@@ -152,4 +153,29 @@ func TestTargetClosedDatastore(t *testing.T) {
 	// A target's write error is permanent
 	err := NewTarget(ds).Write(t.Context(), importer.KindSync, testEntriesOf(nil, importer.Entry{Key: []byte("k"), Value: []byte("v")}))
 	require.True(t, importer.IsPermanent(err), "%v", err)
+}
+
+// TestDatastoreDefaultHint copies markers of several megabytes with the
+// default size hint, as the import does: each open part is the 1 MiB
+// sample of PlanPart, and the target commits in the middle of a part
+func TestDatastoreDefaultHint(t *testing.T) {
+	rng := rand.New(rand.NewPCG(3, 4))
+	srcDS := openTestDatastore(t, t.TempDir())
+	for _, c := range random.Cids(40_000) {
+		require.NoError(t, srcDS.DB.Put([]byte(dskey.AdProcessedPrefix+c.String()), []byte{dskey.AdMarkerProcessed}, nil))
+	}
+	src := NewSource(srcDS)
+
+	parts := importertest.ReadParts(t, rng, src, importer.KindAdProcessed, 0)
+	require.Greater(t, len(parts), 2)
+	for _, p := range parts[:len(parts)-1] {
+		require.InDelta(t, 1<<20, p.Bytes(), 1<<10, "an open part is the sample")
+	}
+
+	dstDS := openTestDatastore(t, t.TempDir())
+	// An empty part writes nothing
+	require.NoError(t, NewTarget(dstDS).Write(t.Context(), importer.KindAdProcessed, testEntriesOf(nil)))
+	require.Empty(t, testRawEntries(t, dstDS))
+	importertest.Copy(t, rng, src, NewTarget(dstDS), importer.KindAdProcessed, 0, 4)
+	require.Equal(t, testRawEntries(t, srcDS), testRawEntries(t, dstDS))
 }
