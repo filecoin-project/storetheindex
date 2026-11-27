@@ -96,13 +96,19 @@ func TestImportOverHTTP(t *testing.T) {
 	dsURL := testSender(t, dsSources)
 	valuesURL := testSender(t, valueSources)
 
-	// The proxy routes by path, and streams each response as it arrives
+	// The proxy routes by path, and streams each response as it arrives.
+	// Its handler is full duplex: a Go server otherwise closes a request's
+	// body once the response starts, while the proxy may still be reading
+	// it to forward it, which cuts the proxy's connection to the sender.
 	mux := http.NewServeMux()
 	route := func(kinds []importer.Kind, to *url.URL) {
 		proxy := httputil.NewSingleHostReverseProxy(to)
 		proxy.FlushInterval = -1
 		for _, kind := range kinds {
-			mux.Handle(importhttp.PartPath+string(kind), proxy)
+			mux.HandleFunc(importhttp.PartPath+string(kind), func(w http.ResponseWriter, r *http.Request) {
+				_ = http.NewResponseController(w).EnableFullDuplex()
+				proxy.ServeHTTP(w, r)
+			})
 		}
 	}
 	route(Kinds, dsURL)
@@ -110,12 +116,7 @@ func TestImportOverHTTP(t *testing.T) {
 	proxy := httptest.NewServer(mux)
 	defer proxy.Close()
 
-	// The client opens a new connection for each request. With connections
-	// kept alive, the test's Go proxy now and then closes its connection to
-	// a sender in the middle of a part, and Copy, which does not retry,
-	// fails on the cut-off part.
-	client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
-	remote, err := importhttp.NewClient(proxy.URL, testImportToken, importhttp.WithHTTPClient(client))
+	remote, err := importhttp.NewClient(proxy.URL, testImportToken, importhttp.WithHTTPClient(proxy.Client()))
 	require.NoError(t, err)
 
 	dstDS := openTestDatastore(t, t.TempDir())
