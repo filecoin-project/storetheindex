@@ -93,7 +93,7 @@ func (src source) OpenStream(
 	sizeHint uint64,
 ) (
 	[]byte,
-	iter.Seq2[importer.Entry, error],
+	importer.Stream,
 	error,
 ) {
 	prefix, err := kindPrefix(kind)
@@ -111,10 +111,10 @@ func (src source) OpenStream(
 		if bytes.Compare(end, start) <= 0 {
 			return nil, nil, importer.PermanentError(fmt.Errorf("part end %q is not after its start %q", end, start))
 		}
-		return end, src.streamOut(ctx, prefix, nil, &util.Range{
+		return end, importer.NewStream(src.streamOut(ctx, prefix, nil, &util.Range{
 			Start: dsKey(prefix, start),
 			Limit: dsKey(prefix, end),
-		}, maxBytes), nil
+		}, maxBytes), nil), nil
 	}
 
 	// The prefix ends with '/', and '0' is the byte after it
@@ -141,7 +141,9 @@ func (src source) OpenStream(
 			rest.Limit = dsKey(prefix, partEnd)
 		}
 	}
-	return partEnd, src.streamOut(ctx, prefix, head, rest, maxBytes), nil
+	// The datastore iterator opens and closes as the entries are ranged,
+	// so the stream holds nothing to close
+	return partEnd, importer.NewStream(src.streamOut(ctx, prefix, head, rest, maxBytes), nil), nil
 }
 
 // clusterLen is the storeutil.ClusterLenFunc of every kind: each key is its

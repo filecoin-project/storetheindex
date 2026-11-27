@@ -196,7 +196,7 @@ func TestSourceFrozen(t *testing.T) {
 	_, entries, err := src.OpenStream(ctx, importer.KindAdProcessed, nil, []byte{0xff}, 0)
 	require.NoError(t, err)
 	n := 0
-	for _, err = range entries {
+	for _, err = range entries.All() {
 		if n == 0 {
 			freezer, ferr := freeze.New([]string{t.TempDir()}, 99, ds, func() error { return nil })
 			require.NoError(t, ferr)
@@ -246,7 +246,7 @@ func TestSourceRefuses(t *testing.T) {
 		require.NoError(t, err)
 		cancel()
 		n := 0
-		for _, err := range entries {
+		for _, err := range entries.All() {
 			require.ErrorIs(t, err, context.Canceled)
 			n++
 		}
@@ -297,7 +297,7 @@ func TestSourceReadError(t *testing.T) {
 
 	_, entries, err := src.OpenStream(ctx, importer.KindAdProcessed, nil, []byte{0xff}, 0)
 	require.NoError(t, err)
-	for _, err = range entries {
+	for _, err = range entries.All() {
 		if err != nil {
 			break
 		}
