@@ -99,6 +99,9 @@ The status port answers:
 
 The log shows a line of the same progress every `--console-interval`.
 
+The status port has no authentication: anyone who reaches it can pause the
+import. Keep it on `127.0.0.1`, as by default, or behind a firewall.
+
 ## Starting the new indexer
 
 The new indexer's daemon refuses to start while an import into its

@@ -3,6 +3,8 @@ package migrate
 import (
 	"context"
 	"iter"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -105,4 +107,40 @@ func TestImportStatus(t *testing.T) {
 		require.Equal(t, "done", step.State, step.Name)
 		require.EqualValues(t, 2, testGauge(t, "migrate/step_state", tag.Tag{Key: stepTag, Value: step.Name}))
 	}
+}
+
+// TestImportWorkersBeforeRun checks that the number of workers set before
+// Run applies to every step, the /sync re-check included: an import that
+// starts with none finishes on the number set
+func TestImportWorkersBeforeRun(t *testing.T) {
+	s := newTestStores(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	im := New(s.dstDS, s.source, s.dstVals.(importer.Target), true, importer.WithWorkers(0), importer.WithStagger(0))
+	require.NoError(t, im.SetWorkers(2))
+	require.NoError(t, im.Run(ctx))
+	s.requireImported(t)
+}
+
+// TestImportWorkersWhileRunning sets the number of workers over and over
+// while an import runs, between kinds and as each starts and ends: every
+// call succeeds
+func TestImportWorkersWhileRunning(t *testing.T) {
+	s := newTestStores(t)
+	im := New(s.dstDS, s.source, s.dstVals.(importer.Target), true, importer.WithWorkers(2), importer.WithStagger(0))
+	var stop atomic.Bool
+	var failed atomic.Int64
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for n := 0; !stop.Load(); n++ {
+			if err := im.SetWorkers(1 + n%4); err != nil {
+				failed.Add(1)
+			}
+		}
+	})
+	require.NoError(t, im.Run(t.Context()))
+	stop.Store(true)
+	wg.Wait()
+	require.Zero(t, failed.Load())
+	s.requireImported(t)
 }

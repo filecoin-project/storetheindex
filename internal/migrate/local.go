@@ -50,7 +50,7 @@ func (r *run) recheckSync(ctx context.Context, src importer.Source) error {
 		return nil
 	}
 	current := &keySet{keys: make(map[string]struct{})}
-	if err := importer.NewKindManager(importer.KindSync, src, current, r.opts...).Run(ctx); err != nil {
+	if err := r.runKind(ctx, importer.KindSync, src, current); err != nil {
 		return fmt.Errorf("cannot read the source's /sync entries again: %w", err)
 	}
 

@@ -174,11 +174,12 @@ func (im *Import) SetWorkers(n int) error {
 	}
 	im.mu.Lock()
 	defer im.mu.Unlock()
+	if im.running != nil {
+		// The number is in range, so the manager takes it
+		_ = im.running.SetWorkers(n)
+	}
 	im.workers = n
 	recordWorkers(n)
-	if im.running != nil {
-		return im.running.SetWorkers(n)
-	}
 	return nil
 }
 
@@ -300,13 +301,7 @@ func (r *run) copyKind(ctx context.Context, name string, kind importer.Kind, src
 		return nil
 	}
 
-	opts := r.opts
-	if r.im != nil {
-		if n := r.im.workerCount(); n >= 0 {
-			opts = slices.Concat(opts, []importer.ManagerOption{importer.WithWorkers(n)})
-		}
-	}
-	m := importer.NewKindManager(kind, src, dst, slices.Concat(opts, []importer.ManagerOption{
+	err := r.runKind(ctx, kind, src, dst,
 		importer.WithStart(step.Progress),
 		importer.WithProgress(func(progress []byte) error {
 			if err := dst.Sync(); err != nil {
@@ -315,12 +310,8 @@ func (r *run) copyKind(ctx context.Context, name string, kind importer.Kind, src
 			step.Progress = progress
 			return r.save(ctx)
 		}),
-	})...)
-	if r.im != nil {
-		r.im.setRunning(m)
-		defer r.im.setRunning(nil)
-	}
-	if err := m.Run(ctx); err != nil {
+	)
+	if err != nil {
 		return fmt.Errorf("cannot import %s: %w", kind, err)
 	}
 	if err := dst.Sync(); err != nil {
@@ -328,6 +319,19 @@ func (r *run) copyKind(ctx context.Context, name string, kind importer.Kind, src
 	}
 	step.Done, step.Progress = true, nil
 	return r.save(ctx)
+}
+
+// runKind copies kind from src to dst with a manager of the run's options
+// and opts. The manager is the Import's running one while it runs, so it
+// starts with the number of workers that SetWorkers set, and SetWorkers
+// and Status reach it.
+func (r *run) runKind(ctx context.Context, kind importer.Kind, src importer.Source, dst importer.Target, opts ...importer.ManagerOption) error {
+	m := importer.NewKindManager(kind, src, dst, slices.Concat(r.opts, opts)...)
+	if r.im != nil {
+		r.im.setRunning(m)
+		defer r.im.setRunning(nil)
+	}
+	return m.Run(ctx)
 }
 
 // save stores the state
@@ -345,21 +349,20 @@ func (r *run) save(ctx context.Context) error {
 	return nil
 }
 
-// workerCount returns the number of workers that SetWorkers set, or -1
-func (im *Import) workerCount() int {
-	im.mu.Lock()
-	defer im.mu.Unlock()
-	return im.workers
-}
-
-// setRunning sets the manager of the running kind
+// setRunning sets the manager of the running kind, and sets its number of
+// workers to the one that SetWorkers set, if any
 func (im *Import) setRunning(m *importer.KindManager) {
 	im.mu.Lock()
 	defer im.mu.Unlock()
 	im.running = m
-	if m != nil {
-		recordWorkers(m.Stats().Workers)
+	if m == nil {
+		return
 	}
+	if im.workers >= 0 {
+		// The number is in range: SetWorkers checked it
+		_ = m.SetWorkers(im.workers)
+	}
+	recordWorkers(m.Stats().Workers)
 }
 
 // setSaved keeps a copy of the stored state st for Status, apart from the
