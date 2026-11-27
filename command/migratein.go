@@ -80,7 +80,7 @@ var MigrateInCmd = &cli.Command{
 		},
 		&cli.PathFlag{
 			Name:  "valuestore-options",
-			Usage: "Options file that the value store is opened with, so it is written with the same options: for pebble, its options file",
+			Usage: "Options file that the value store is opened with, so it is written with the same options: for pebble, its options file. Without it, the indexer's own options for its value store",
 		},
 		&cli.BoolFlag{
 			Name: "validate-records",
@@ -358,14 +358,31 @@ func openMigrateValueStore(vsType, dir, optionsPath string) (indexer.Interface, 
 	}
 }
 
-// readPebbleOptions returns pebble options with the defaults, and with the
-// options file at path when it is not empty
+// readPebbleOptions returns the pebble options of the options file at
+// path, over pebble's defaults, or the daemon's options with the default
+// Indexer config when path is empty. Either way it has no minimum time
+// between syncs of the log: the import syncs it at each progress report,
+// which would otherwise wait for it, and the setting changes nothing in how
+// the data is laid out.
 func readPebbleOptions(path string) (*pbl.Options, error) {
+	var opts *pbl.Options
+	if path == "" {
+		opts = defaultPebbleOptions()
+	} else {
+		var err error
+		if opts, err = parsePebbleOptions(path); err != nil {
+			return nil, err
+		}
+	}
+	opts.WALMinSyncInterval = nil
+	return opts, nil
+}
+
+// parsePebbleOptions returns the pebble options of the options file at
+// path, over pebble's defaults
+func parsePebbleOptions(path string) (*pbl.Options, error) {
 	opts := &pbl.Options{}
 	opts.EnsureDefaults()
-	if path == "" {
-		return opts, nil
-	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("cannot read the pebble options: %w", err)

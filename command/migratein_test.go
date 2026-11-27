@@ -253,9 +253,12 @@ func TestReadPebbleOptions(t *testing.T) {
 		return path
 	}
 
+	// Without a file, the daemon's options with the default config
 	opts, err := readPebbleOptions("")
 	require.NoError(t, err)
-	require.NotNil(t, opts)
+	require.Equal(t, 1000, opts.L0StopWritesThreshold)
+	require.NotNil(t, opts.Levels[0].FilterPolicy)
+	require.Nil(t, opts.WALMinSyncInterval)
 
 	opts, err = readPebbleOptions(write("options", `
 [Options]
@@ -269,6 +272,7 @@ func TestReadPebbleOptions(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 7, opts.L0CompactionThreshold)
 	require.NotNil(t, opts.Levels[0].FilterPolicy)
+	require.Nil(t, opts.WALMinSyncInterval)
 
 	_, err = readPebbleOptions(write("bad-filter", "[Level \"0\"]\n  filter_policy=other\n"))
 	require.ErrorContains(t, err, "unknown filter policy")

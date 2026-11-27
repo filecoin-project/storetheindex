@@ -600,6 +600,63 @@ func daemonAction(cctx *cli.Context) error {
 	return finalErr
 }
 
+// pebbleOptions returns the options that the daemon opens its pebble value
+// store with, from cfgIndexer
+func pebbleOptions(cfgIndexer config.Indexer) *pbl.Options {
+	// TODO: parameterize values and study what settings are right for sti
+
+	// Default options copied from cockroachdb with the addition of 1GiB cache.
+	// See:
+	// - https://github.com/cockroachdb/cockroach/blob/14d19acfdfbc8eb5074ddb38f29ed92c40fac35b/pkg/storage/pebble.go#L701
+	pebbleOpts := &pbl.Options{
+		BytesPerSync:                10 << 20, // 10 MiB
+		DisableWAL:                  cfgIndexer.PebbleDisableWAL,
+		L0CompactionThreshold:       2,
+		L0StopWritesThreshold:       1000,
+		LBaseMaxBytes:               64 << 20, // 64 MiB
+		CompactionConcurrencyRange:  func() (int, int) { return 1, 10 },
+		MemTableSize:                64 << 20, // 64 MiB
+		MemTableStopWritesThreshold: 4,
+		WALBytesPerSync:             10 << 20, // 10 MiB
+		WALMinSyncInterval:          func() time.Duration { return 30 * time.Second },
+	}
+	switch cfgIndexer.PebbleFormatMajorVersion {
+	case 0: // Use current format.
+	case -1:
+		// Pebble DB format configured to use latest. Automatically ratchet
+		// the database to the latest format. This may prevent downgrade.
+		pebbleOpts.FormatMajorVersion = pbl.FormatNewest
+	default:
+		// Use configured format.
+		pebbleOpts.FormatMajorVersion = pbl.FormatMajorVersion(cfgIndexer.PebbleFormatMajorVersion)
+		if pebbleOpts.FormatMajorVersion < pbl.FormatNewest {
+			// Pebble DB format is configured, but is not the latest.
+			log.Warnf("A newer pebble db format is available.\n"+
+				"  To upgrade, set the following in the Indexer config:\n"+
+				"    \"PebbleFormatMajorVersion\": %d", int(pbl.FormatNewest))
+		}
+	}
+
+	pebbleOpts.Experimental.ReadCompactionRate = 10 << 20 // 20 MiB
+
+	for i := range pebbleOpts.Levels {
+		pebbleOpts.Levels[i].BlockSize = 32 << 10       // 32 KiB
+		pebbleOpts.Levels[i].IndexBlockSize = 256 << 10 // 256 KiB
+		pebbleOpts.Levels[i].FilterPolicy = bloom.FilterPolicy(10)
+		pebbleOpts.Levels[i].FilterType = pbl.TableFilter
+	}
+	pebbleOpts.Levels[len(pebbleOpts.Levels)-1].FilterPolicy = nil
+	pebbleOpts.Cache = pbl.NewCache(int64(cfgIndexer.PebbleBlockCacheSize))
+	pebbleOpts.EnsureDefaults()
+	return pebbleOpts
+}
+
+// defaultPebbleOptions returns the options that the daemon opens its pebble
+// value store with when its Indexer config has the defaults
+func defaultPebbleOptions() *pbl.Options {
+	return pebbleOptions(config.NewIndexer())
+}
+
 func createValueStore(ctx context.Context, cfgIndexer config.Indexer) (indexer.Interface, int, string, error) {
 	var dir string
 	var err error
@@ -625,51 +682,7 @@ func createValueStore(ctx context.Context, cfgIndexer config.Indexer) (indexer.I
 			return nil, 0, "", err
 		}
 
-		// TODO: parameterize values and study what settings are right for sti
-
-		// Default options copied from cockroachdb with the addition of 1GiB cache.
-		// See:
-		// - https://github.com/cockroachdb/cockroach/blob/14d19acfdfbc8eb5074ddb38f29ed92c40fac35b/pkg/storage/pebble.go#L701
-		pebbleOpts := &pbl.Options{
-			BytesPerSync:                10 << 20, // 10 MiB
-			DisableWAL:                  cfgIndexer.PebbleDisableWAL,
-			L0CompactionThreshold:       2,
-			L0StopWritesThreshold:       1000,
-			LBaseMaxBytes:               64 << 20, // 64 MiB
-			CompactionConcurrencyRange:  func() (int, int) { return 1, 10 },
-			MemTableSize:                64 << 20, // 64 MiB
-			MemTableStopWritesThreshold: 4,
-			WALBytesPerSync:             10 << 20, // 10 MiB
-			WALMinSyncInterval:          func() time.Duration { return 30 * time.Second },
-		}
-		switch cfgIndexer.PebbleFormatMajorVersion {
-		case 0: // Use current format.
-		case -1:
-			// Pebble DB format configured to use latest. Automatically ratchet
-			// the database to the latest format. This may prevent downgrade.
-			pebbleOpts.FormatMajorVersion = pbl.FormatNewest
-		default:
-			// Use configured format.
-			pebbleOpts.FormatMajorVersion = pbl.FormatMajorVersion(cfgIndexer.PebbleFormatMajorVersion)
-			if pebbleOpts.FormatMajorVersion < pbl.FormatNewest {
-				// Pebble DB format is configured, but is not the latest.
-				log.Warnf("A newer pebble db format is available.\n"+
-					"  To upgrade, set the following in the Indexer config:\n"+
-					"    \"PebbleFormatMajorVersion\": %d", int(pbl.FormatNewest))
-			}
-		}
-
-		pebbleOpts.Experimental.ReadCompactionRate = 10 << 20 // 20 MiB
-
-		for i := range pebbleOpts.Levels {
-			pebbleOpts.Levels[i].BlockSize = 32 << 10       // 32 KiB
-			pebbleOpts.Levels[i].IndexBlockSize = 256 << 10 // 256 KiB
-			pebbleOpts.Levels[i].FilterPolicy = bloom.FilterPolicy(10)
-			pebbleOpts.Levels[i].FilterType = pbl.TableFilter
-		}
-		pebbleOpts.Levels[len(pebbleOpts.Levels)-1].FilterPolicy = nil
-		pebbleOpts.Cache = pbl.NewCache(int64(cfgIndexer.PebbleBlockCacheSize))
-		pebbleOpts.EnsureDefaults()
+		pebbleOpts := pebbleOptions(cfgIndexer)
 
 		var storeOpts []pebble.Option
 		if cfgIndexer.Metering != nil && cfgIndexer.Metering.Enabled {
