@@ -34,10 +34,11 @@ func testProviders(t *testing.T, n, valueBytes int) (*leveldbds.Datastore, []imp
 	return ds, want
 }
 
-// testServer starts a server of ds, closed when the test ends
-func testServer(t *testing.T, ds *leveldbds.Datastore) *importhttp.Server {
+// testServer starts a server of ds with a key limit of maxKeyBytes, closed
+// when the test ends
+func testServer(t *testing.T, ds *leveldbds.Datastore, maxKeyBytes int) *importhttp.Server {
 	t.Helper()
-	s, err := New("127.0.0.1:0", ds, testToken, 0)
+	s, err := New("127.0.0.1:0", ds, testToken, 0, maxKeyBytes)
 	require.NoError(t, err)
 	errc := make(chan error, 1)
 	go func() { errc <- s.Serve() }()
@@ -50,10 +51,24 @@ func testServer(t *testing.T, ds *leveldbds.Datastore) *importhttp.Server {
 
 func TestServerServesDatastore(t *testing.T) {
 	ds, want := testProviders(t, 100, 32)
-	s := testServer(t, ds)
+	s := testServer(t, ds, 0)
+	require.Equal(t, want, testReadProviders(t, s))
+}
+
+// TestServerDropsLongKeys checks that the sender drops the keys over its
+// limit
+func TestServerDropsLongKeys(t *testing.T) {
+	ds, want := testProviders(t, 10, 32)
+	require.NoError(t, ds.DB.Put([]byte(dskey.ProviderInfoPath+"/p-long-provider-key"), []byte("v"), nil))
+	s := testServer(t, ds, len("p000000"))
+	require.Equal(t, want, testReadProviders(t, s))
+}
+
+// testReadProviders reads the provider records that s sends
+func testReadProviders(t *testing.T, s *importhttp.Server) []importer.Entry {
+	t.Helper()
 	c, err := importhttp.NewClient(s.URL(), testToken)
 	require.NoError(t, err)
-
 	_, stream, err := c.OpenStream(t.Context(), importer.KindProviders, nil, nil, 0)
 	require.NoError(t, err)
 	defer stream.Close()
@@ -62,5 +77,5 @@ func TestServerServesDatastore(t *testing.T) {
 		require.NoError(t, err)
 		got = append(got, importer.Entry{Key: append([]byte(nil), e.Key...), Value: append([]byte(nil), e.Value...)})
 	}
-	require.Equal(t, want, got)
+	return got
 }

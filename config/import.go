@@ -27,6 +27,11 @@ type Import struct {
 	// 1 MiB each, or about PartBytes when it is smaller. 0 uses the default
 	// of 128 MiB.
 	PartBytes uint64
+	// MaxKeyBytes is the most bytes of a key that the sender sends: it
+	// drops an entry with a longer key, and logs it. The importing
+	// indexer's --max-key-bytes must be at least as high. 0 uses the
+	// default of 4096.
+	MaxKeyBytes int
 }
 
 // Enabled reports whether the sender is on

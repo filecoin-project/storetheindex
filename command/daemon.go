@@ -828,7 +828,7 @@ func newImportSender(cfg config.Import, dstore datastore.Batching) (*importhttp.
 	if !ok {
 		return nil, fmt.Errorf("the import sender needs a LevelDB datastore, not %T", dstore)
 	}
-	return importsender.New(listen, ds, token, cfg.PartBytes)
+	return importsender.New(listen, ds, token, cfg.PartBytes, cfg.MaxKeyBytes)
 }
 
 // checkMigration refuses an indexer whose datastore holds an import that
