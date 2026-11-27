@@ -27,6 +27,10 @@ import (
 	"github.com/urfave/cli/v2"
 )
 
+// listenMigrateStatus opens the listener of the import's status port. Tests
+// replace it to learn the port of a listener on port 0.
+var listenMigrateStatus = net.Listen
+
 // headerTimeout is how long the import waits for a part's headers
 const headerTimeout = time.Minute
 
@@ -93,6 +97,10 @@ var MigrateInCmd = &cli.Command{
 			Usage: "Number of parts copied at once",
 			Value: importer.DefaultWorkers,
 		},
+		&cli.BoolFlag{
+			Name:  "no-workers",
+			Usage: "Start with no workers: the import copies nothing until PUT /migrate/v1/workers {\"n\": 16} on the status port sets their number. Needs --status-listen; not with --workers.",
+		},
 		&cli.DurationFlag{
 			Name:  "worker-stagger",
 			Usage: "Time between the starts of new workers",
@@ -108,8 +116,18 @@ var MigrateInCmd = &cli.Command{
 }
 
 func migrateInAction(cctx *cli.Context) error {
-	if n := cctx.Int("workers"); n < 1 || n > importer.MaxWorkers {
+	workers := cctx.Int("workers")
+	if workers < 1 || workers > importer.MaxWorkers {
 		return fmt.Errorf("--workers must be from 1 to %d", importer.MaxWorkers)
+	}
+	if cctx.Bool("no-workers") {
+		if cctx.IsSet("workers") {
+			return errors.New("--no-workers and --workers cannot be used together")
+		}
+		if cctx.String("status-listen") == "" {
+			return errors.New("--no-workers needs --status-listen: PUT /migrate/v1/workers on the status port starts the workers")
+		}
+		workers = 0
 	}
 
 	b, err := os.ReadFile(cctx.Path("token-file"))
@@ -125,6 +143,8 @@ func migrateInAction(cctx *cli.Context) error {
 	src, err := importhttp.NewClient(
 		cctx.String("source-url"),
 		token,
+		// With --no-workers, the client keeps idle connections for the
+		// default number of workers
 		importhttp.WithHTTPClient(newImportHTTPClient(cctx.Int("workers"))),
 	)
 	if err != nil {
@@ -144,11 +164,11 @@ func migrateInAction(cctx *cli.Context) error {
 	defer func() { _ = vs.Close() }()
 
 	im := migrate.New(ds, src, vs.(importer.Target), cctx.Bool("validate-records"),
-		importer.WithWorkers(cctx.Int("workers")),
+		importer.WithWorkers(workers),
 		importer.WithStagger(cctx.Duration("worker-stagger")),
 		importer.WithRetryWindow(cctx.Duration("retry-window")))
 	if addr := cctx.String("status-listen"); addr != "" {
-		l, err := net.Listen("tcp", addr)
+		l, err := listenMigrateStatus("tcp", addr)
 		if err != nil {
 			return fmt.Errorf("cannot listen for the import's status: %w", err)
 		}
@@ -156,6 +176,10 @@ func migrateInAction(cctx *cli.Context) error {
 		go func() { _ = srv.Serve(l) }()
 		defer func() { _ = srv.Close() }()
 		log.Infow("Import status listening", "addr", l.Addr())
+		if workers == 0 {
+			log.Infow("The import has no workers; it copies nothing until PUT /migrate/v1/workers sets their number",
+				"url", fmt.Sprintf("http://%s%sworkers", l.Addr(), migrateStatusPath))
+		}
 	}
 	if interval := cctx.Duration("console-interval"); interval > 0 {
 		ctx, cancel := context.WithCancel(cctx.Context)

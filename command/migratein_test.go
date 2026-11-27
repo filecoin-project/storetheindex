@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	leveldb "github.com/ipfs/go-ds-leveldb"
 	"github.com/ipfs/go-test/random"
@@ -26,6 +28,7 @@ import (
 	"github.com/ipni/storetheindex/internal/dsstream"
 	"github.com/ipni/storetheindex/internal/migrate"
 	"github.com/ipni/storetheindex/server/importsender"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/urfave/cli/v2"
 )
@@ -97,14 +100,40 @@ func TestMigrateIn(t *testing.T) {
 		"--token-file", tokenFile,
 		"--datastore-dir", dstDSDir,
 		"--valuestore-dir", dstPebbleDir,
-		"--workers", "4",
 		"--worker-stagger", "0",
-		"--status-listen", "127.0.0.1:0",
 		"--console-interval", "1ms",
 	}
-	require.NoError(t, testMigrateIn(t, args...))
+
+	// The import starts with no workers and copies nothing until the status
+	// port sets their number
+	statusAddr := testStatusAddr(t)
+	ran := make(chan error, 1)
+	go func() {
+		ran <- testMigrateIn(t, append(slices.Clone(args), "--no-workers", "--status-listen", "127.0.0.1:0")...)
+	}()
+	statusURL := "http://" + <-statusAddr + migrateStatusPath
+	var st migrate.Status
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		resp, err := http.Get(statusURL + "status")
+		if !assert.NoError(c, err) {
+			return
+		}
+		defer resp.Body.Close()
+		assert.NoError(c, json.NewDecoder(resp.Body).Decode(&st))
+		assert.NotNil(c, st.Running)
+	}, 10*time.Second, 10*time.Millisecond)
+	require.Zero(t, st.Running.Workers)
+	require.Zero(t, st.Running.PartsWritten)
+	req, err := http.NewRequest(http.MethodPut, statusURL+"workers", strings.NewReader(`{"n": 4}`))
+	require.NoError(t, err)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+	require.NoError(t, <-ran)
+
 	// A done import does nothing again
-	require.NoError(t, testMigrateIn(t, args...))
+	require.NoError(t, testMigrateIn(t, append(args, "--workers", "4", "--status-listen", "127.0.0.1:0")...))
 
 	// The destination stores hold the source's entries
 	dstDS, err := leveldb.NewDatastore(dstDSDir, nil)
@@ -127,6 +156,24 @@ func TestMigrateIn(t *testing.T) {
 	}
 }
 
+// testStatusAddr makes migrate-in send the address of each status port it
+// listens on, until the test ends
+func testStatusAddr(t *testing.T) <-chan string {
+	addrs := make(chan string, 1)
+	t.Cleanup(func() { listenMigrateStatus = net.Listen })
+	listenMigrateStatus = func(network, addr string) (net.Listener, error) {
+		l, err := net.Listen(network, addr)
+		if err == nil {
+			select {
+			case addrs <- l.Addr().String():
+			default:
+			}
+		}
+		return l, err
+	}
+	return addrs
+}
+
 func TestMigrateInArgs(t *testing.T) {
 	dir := t.TempDir()
 	empty := filepath.Join(dir, "empty")
@@ -138,6 +185,8 @@ func TestMigrateInArgs(t *testing.T) {
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", filepath.Join(dir, "missing"))...), "token")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--workers", "-1")...), "--workers")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--workers", "0")...), "--workers")
+	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--no-workers", "--workers", "4")...), "together")
+	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--no-workers", "--status-listen", "")...), "--status-listen")
 	token := filepath.Join(dir, "token")
 	require.NoError(t, os.WriteFile(token, []byte("secret"), 0o600))
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", token, "--valuestore-options", filepath.Join(dir, "missing"))...), "pebble options")

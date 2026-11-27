@@ -74,7 +74,8 @@ storetheindex migrate-in \
 | `--validate-records` | `true` | After copying, delete the records left behind by data that changed on the existing indexer during the import. It reads every record and can take hours on a large store. With `--validate-records=false` those records stay until a later cleanup; turning it off on a run that resumes part way through the check skips the rest of it. |
 | `--status-listen` | `127.0.0.1:3010` | Address of the import's status port (see below). Empty turns it off. |
 | `--console-interval` | `30s` | Time between two lines of progress in the log. `0` turns them off. |
-| `--workers` | `16` | Parts read at once. More use more of the network, and load the existing indexer more. |
+| `--workers` | `16` | Parts read at once, from 1. More use more of the network, and load the existing indexer more. |
+| `--no-workers` | off | Start with no workers: the import copies nothing until `PUT /migrate/v1/workers` on the status port sets their number (see below). Needs `--status-listen`; not with `--workers`. |
 | `--worker-stagger` | `300ms` | Time between the starts of new workers. |
 | `--retry-window` | `30m` | How long a part may keep failing, for example while the existing indexer restarts, before the import stops. |
 
@@ -92,7 +93,7 @@ The status port answers:
 - `PUT /migrate/v1/workers` with `{"n": 32}`: the number of parts read at
   once, from `0`, which pauses the import between parts, to `1024`. It
   applies to the running step and the steps after it, until the command
-  exits.
+  exits. An import started with `--no-workers` waits for this call.
 - `GET /metrics`: Prometheus metrics, among them the state of each step
   (`migrate_step_state`: 0 pending, 1 running, 2 done), the number of
   workers, and the requests, bytes and entries received.
