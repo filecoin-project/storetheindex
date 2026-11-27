@@ -303,22 +303,18 @@ func (r *run) copyKind(ctx context.Context, name string, kind importer.Kind, src
 
 	err := r.runKind(ctx, kind, src, dst,
 		importer.WithStart(step.Progress),
-		importer.WithProgress(func(progress []byte) error {
+		importer.WithProgress(func(progress []byte, done bool) error {
 			if err := dst.Sync(); err != nil {
 				return fmt.Errorf("cannot sync the %s target: %w", kind, err)
 			}
-			step.Progress = progress
+			step.Progress, step.Done = progress, done
 			return r.save(ctx)
 		}),
 	)
 	if err != nil {
 		return fmt.Errorf("cannot import %s: %w", kind, err)
 	}
-	if err := dst.Sync(); err != nil {
-		return fmt.Errorf("cannot sync the %s target: %w", kind, err)
-	}
-	step.Done, step.Progress = true, nil
-	return r.save(ctx)
+	return nil
 }
 
 // runKind copies kind from src to dst with a manager of the run's options
