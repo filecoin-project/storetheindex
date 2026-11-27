@@ -67,7 +67,7 @@ storetheindex migrate-in \
 | `--source-url` | — | Base URL of the existing indexer to import from. |
 | `--token-file` | — | File holding the token. |
 | `--datastore-type` | `levelds` | Type of the new indexer's datastore. |
-| `--datastore-dir` | — | Directory of the new indexer's datastore (its `Datastore.Dir`). Give an absolute path: a relative one is read from the current directory, not from the indexer's config directory. |
+| `--datastore-dir` | — | Directory of the new indexer's datastore: the same value as `Datastore.Dir` in its config. As in the daemon, `~` is the home directory and a relative path is under the config root (`$STORETHEINDEX_PATH`, or `~/.storetheindex`). |
 | `--valuestore-type` | `pebble` | Type of the new indexer's value store. |
 | `--valuestore-dir` | — | Directory of the new indexer's value store, as an absolute path. |
 | `--valuestore-options` | — | Options file that the value store is opened with, so that the import writes it the same way. For pebble, its options file. Without it the import writes with Pebble's default options; the data is the same, only how it is laid out on disk may differ. |

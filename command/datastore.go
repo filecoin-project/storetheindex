@@ -259,3 +259,14 @@ func deletePrefix(ctx context.Context, ds datastore.Batching, prefix string) (in
 
 	return keyCount, nil
 }
+
+// migrateStoreDir resolves a store directory the way the daemon resolves
+// Datastore.Dir and Indexer.ValueStoreDir: a leading ~ is the home
+// directory, and a relative path is under the config root
+// ($STORETHEINDEX_PATH, or ~/.storetheindex)
+func migrateStoreDir(dir string) (string, error) {
+	if dir == "" {
+		return "", errors.New("a store directory is empty")
+	}
+	return config.Path("", dir)
+}

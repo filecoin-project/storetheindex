@@ -58,7 +58,7 @@ var MigrateInCmd = &cli.Command{
 		},
 		&cli.PathFlag{
 			Name:     "datastore-dir",
-			Usage:    "Directory of this indexer's datastore",
+			Usage:    "Directory of this indexer's datastore, as Datastore.Dir in its config; a relative path is under the config root",
 			Required: true,
 		},
 		&cli.StringFlag{
@@ -68,7 +68,7 @@ var MigrateInCmd = &cli.Command{
 		},
 		&cli.PathFlag{
 			Name:     "valuestore-dir",
-			Usage:    "Directory of this indexer's value store",
+			Usage:    "Directory of this indexer's value store, as Indexer.ValueStoreDir in its config; a relative path is under the config root",
 			Required: true,
 		},
 		&cli.PathFlag{
@@ -284,9 +284,13 @@ func logMigrateStatus(ctx context.Context, im *migrate.Import, interval time.Dur
 func openMigrateDatastore(dsType, dir string) (datastore.Batching, error) {
 	switch dsType {
 	case "levelds":
+		dir, err := migrateStoreDir(dir)
+		if err != nil {
+			return nil, err
+		}
 		ds, err := leveldb.NewDatastore(dir, nil)
 		if err != nil {
-			return nil, fmt.Errorf("cannot open the datastore: %w", err)
+			return nil, fmt.Errorf("cannot open the datastore at %s: %w", dir, err)
 		}
 		return ds, nil
 	default:
@@ -304,9 +308,13 @@ func openMigrateValueStore(vsType, dir, optionsPath string) (indexer.Interface, 
 		if err != nil {
 			return nil, err
 		}
+		dir, err := migrateStoreDir(dir)
+		if err != nil {
+			return nil, err
+		}
 		vs, err := pebble.New(dir, opts)
 		if err != nil {
-			return nil, fmt.Errorf("cannot open the value store: %w", err)
+			return nil, fmt.Errorf("cannot open the value store at %s: %w", dir, err)
 		}
 		return vs, nil
 	default:

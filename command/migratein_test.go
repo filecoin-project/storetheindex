@@ -24,6 +24,7 @@ import (
 	"github.com/ipni/go-indexer-core/importer/importertest"
 	"github.com/ipni/go-indexer-core/importer/importhttp"
 	"github.com/ipni/go-indexer-core/store/pebble"
+	"github.com/ipni/storetheindex/config"
 	"github.com/ipni/storetheindex/internal/dskey"
 	"github.com/ipni/storetheindex/internal/dsstream"
 	"github.com/ipni/storetheindex/internal/migrate"
@@ -208,6 +209,31 @@ func TestMigrateInArgs(t *testing.T) {
 	args := slices.Clone(base)
 	args[slices.Index(args, "--source-url")+1] = "http://%"
 	require.ErrorContains(t, testMigrateIn(t, append(args, "--token-file", token)...), "URL")
+}
+
+// TestMigrateInRelativeDirs checks that relative store directories are
+// under the config root, where the daemon opens them
+func TestMigrateInRelativeDirs(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv(config.EnvDir, root)
+	cwd := t.TempDir()
+	t.Chdir(cwd)
+	token := filepath.Join(cwd, "token")
+	require.NoError(t, os.WriteFile(token, []byte("secret"), 0o600))
+
+	// The sender does not answer, so the import stops after it opened
+	// the stores
+	err := testMigrateIn(t, "--source-url", "http://127.0.0.1:1", "--token-file", token,
+		"--datastore-dir", "datastore", "--valuestore-dir", "valuestore",
+		"--retry-window", "1ms", "--worker-stagger", "0")
+	require.ErrorContains(t, err, "run it again to resume")
+	require.DirExists(t, filepath.Join(root, "datastore"))
+	require.DirExists(t, filepath.Join(root, "valuestore"))
+	require.NoDirExists(t, filepath.Join(cwd, "datastore"))
+	require.NoDirExists(t, filepath.Join(cwd, "valuestore"))
+
+	require.ErrorContains(t, testMigrateIn(t, "--source-url", "http://127.0.0.1:1", "--token-file", token,
+		"--datastore-dir", "", "--valuestore-dir", "valuestore"), "empty")
 }
 
 func TestReadPebbleOptions(t *testing.T) {
