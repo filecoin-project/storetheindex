@@ -355,7 +355,21 @@ func syncChain(t *testing.T, te *testEnv) dagsync.SyncFinished {
 	defer cncl()
 	_, err := te.ingester.sub.SyncAdChain(t.Context(), publisherAddrInfo(te))
 	require.NoError(t, err)
-	return <-syncFinishedCh
+	return waitSyncFinished(t, syncFinishedCh)
+}
+
+// waitSyncFinished returns the next event of syncFinishedCh, and fails the
+// test when none arrives in time. A sync that finds the chain's head as its
+// stop node fetches nothing and sends none (see waitSyncStopReset).
+func waitSyncFinished(t *testing.T, syncFinishedCh <-chan dagsync.SyncFinished) dagsync.SyncFinished {
+	t.Helper()
+	select {
+	case event := <-syncFinishedCh:
+		return event
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "no SyncFinished for the sync; did it find the chain's head as its stop node?")
+		return dagsync.SyncFinished{}
+	}
 }
 
 // waitSyncStopReset waits until the worker has set dagsync's stop node back
