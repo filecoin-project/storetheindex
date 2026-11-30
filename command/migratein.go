@@ -168,8 +168,8 @@ func migrateInAction(cctx *cli.Context) error {
 	}
 
 	token := strings.TrimSpace(string(b))
-	if token == "" {
-		return errors.New("the import token file is empty")
+	if err := importhttp.CheckToken(token); err != nil {
+		return fmt.Errorf("the import token file %s: %w", cctx.Path("token-file"), err)
 	}
 
 	src, err := importhttp.NewClient(

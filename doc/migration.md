@@ -68,7 +68,7 @@ storetheindex migrate-in \
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--source-url` | — | Base URL of the existing indexer to import from. |
-| `--token-file` | — | File holding the token. |
+| `--token-file` | — | File holding the token. Whitespace around it is ignored; the token itself is printable ASCII without spaces or line breaks. |
 | `--datastore-type` | `levelds` | Type of the new indexer's datastore. |
 | `--datastore-dir` | — | Directory of the new indexer's datastore: the same value as `Datastore.Dir` in its config. As in the daemon, `~` is the home directory and a relative path is under the config root (`$STORETHEINDEX_PATH`, or `~/.storetheindex`). |
 | `--valuestore-type` | `pebble` | Type of the new indexer's value store. |

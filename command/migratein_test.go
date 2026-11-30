@@ -196,6 +196,9 @@ func TestMigrateInArgs(t *testing.T) {
 		"--datastore-dir", filepath.Join(dir, "ds"), "--valuestore-dir", filepath.Join(dir, "pebble")}
 
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty)...), "empty")
+	twoLines := filepath.Join(dir, "two-lines")
+	require.NoError(t, os.WriteFile(twoLines, []byte("old\nnew\n"), 0o600))
+	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", twoLines)...), "not printable ASCII")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", filepath.Join(dir, "missing"))...), "token")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--workers", "-1")...), "--workers")
 	require.ErrorContains(t, testMigrateIn(t, append(base, "--token-file", empty, "--workers", "0")...), "--workers")
