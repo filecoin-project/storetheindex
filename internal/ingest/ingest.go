@@ -1248,6 +1248,8 @@ type adChain struct {
 //
 // One terminal adProcessedEvent, with headAdCid set to the chain head, is sent
 // on every return. On failure its adCid is the ad that failed, if there is one.
+// It is the only event that names the head as its adCid (see
+// sendAdProcessed).
 func (ing *Ingester) processRawAdChain(ctx context.Context, syncFinished dagsync.SyncFinished, wkrNum int) {
 	publisher := syncFinished.PeerID
 	headAdCid := syncFinished.Cid
@@ -1629,14 +1631,7 @@ func (ing *Ingester) ingestAdChain(ctx context.Context, publisher peer.ID, headA
 			}
 			// Do not write removed ads to mirror. They are not read during
 			// indexing, and those deleted in the future are removed by GC.
-
-			// Distribute the atProcessedEvent notices to waiting Sync calls.
-			ing.inEvents <- adProcessedEvent{
-				publisher: publisher,
-				headAdCid: headAdCid,
-				adCid:     ai.cid,
-			}
-			log.Debug("Sent ad processed event for skipped ad")
+			ing.sendAdProcessed(publisher, headAdCid, ai.cid)
 			continue
 		}
 
@@ -1756,16 +1751,26 @@ func (ing *Ingester) ingestAdChain(ctx context.Context, publisher peer.ID, headA
 		}
 
 		log.Debug("Done processing ad")
-
-		// Distribute the atProcessedEvent notices to waiting Sync calls.
-		ing.inEvents <- adProcessedEvent{
-			publisher: publisher,
-			headAdCid: headAdCid,
-			adCid:     ai.cid,
-		}
-		log.Debug("Sent ad processed event")
+		ing.sendAdProcessed(publisher, headAdCid, ai.cid)
 	}
 	return cid.Undef, nil
+}
+
+// sendAdProcessed tells waiting Sync calls that adCid, an ad of the chain
+// with head headAdCid, is processed. It sends nothing for the head itself: the
+// chain's terminal event names the head (see processRawAdChain). A second
+// event for the head would be sent after the first, so it could reach a Sync
+// of the same publisher that starts in between and end it with this chain's
+// result.
+func (ing *Ingester) sendAdProcessed(publisher peer.ID, headAdCid, adCid cid.Cid) {
+	if adCid == headAdCid {
+		return
+	}
+	ing.inEvents <- adProcessedEvent{
+		publisher: publisher,
+		headAdCid: headAdCid,
+		adCid:     adCid,
+	}
 }
 
 // GetExposableFilestore returns the filestore that can be exposed to other indexers for reading CAR files.

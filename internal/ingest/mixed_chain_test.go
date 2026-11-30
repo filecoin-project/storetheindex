@@ -902,6 +902,48 @@ func TestTerminalEventForChainWithNothingToIngest(t *testing.T) {
 	}
 }
 
+// TestOneEventForChainHead checks that a chain sends one event for each of its
+// ads and none after the head's, which is the chain's terminal event.
+func TestOneEventForChainHead(t *testing.T) {
+	te := setupTestEnv(t, true)
+	chainQueue := runWorkersByHand(te)
+
+	chain := buildMixedChain(t, te.publisherLinkSys, []mixedAd{
+		{key: te.publisherPriv, contextID: "a1"},
+		{key: te.publisherPriv, contextID: "a2"},
+		{key: te.publisherPriv, contextID: "a3"},
+	})
+	head := chain[len(chain)-1].cid
+	te.publisher.SetRoot(head)
+
+	syncFinished := syncChain(t, te)
+	events, cnclEvents := te.ingester.onAdProcessed(te.pubHost.ID())
+	defer cnclEvents()
+	chainQueue <- syncFinished
+
+	// The ads are processed oldest first, so the head's event comes last
+	seen := make(map[cid.Cid]int)
+	timeout := time.After(10 * time.Second)
+	for seen[head] == 0 {
+		select {
+		case event := <-events:
+			require.NoError(t, event.err)
+			require.Equal(t, head, event.headAdCid)
+			seen[event.adCid]++
+		case <-timeout:
+			require.FailNow(t, "no event for the chain head")
+		}
+	}
+	select {
+	case event := <-events:
+		require.FailNow(t, "an event after the head's", "adCid %s", event.adCid)
+	case <-time.After(500 * time.Millisecond):
+	}
+	for _, ba := range chain {
+		require.Equal(t, 1, seen[ba.cid], "events for %s", ba.cid)
+	}
+}
+
 func newClaimTestIngester() *Ingester {
 	return &Ingester{
 		providersBusy:    make(map[peer.ID]chan struct{}),
