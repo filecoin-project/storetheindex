@@ -666,7 +666,7 @@ func TestIngestDoesNotSkipAdIfFirstTryFailed(t *testing.T) {
 	// the OnSyncFinished hook above.
 	_, err = te.ingester.sub.SyncAdChain(ctx, peerInfo)
 	require.NoError(t, err)
-	syncFinishedEvent := <-syncFinishedCh
+	syncFinishedEvent := waitSyncFinished(t, syncFinishedCh)
 
 	ingesterOnSyncFin, cnclIngesterSyncFin := te.ingester.onAdProcessed(te.pubHost.ID())
 	defer cnclIngesterSyncFin()
