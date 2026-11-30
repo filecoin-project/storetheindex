@@ -362,7 +362,7 @@ restart.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ListenAddr` | `""` (off) | Listen address, a multiaddr such as `/ip4/0.0.0.0/tcp/3006` or a `host:port`. `""` or `"none"` leaves the sender off. |
-| `TokenFile` | — | Path of a file holding the token. Required when the sender is on; the daemon does not start without it. Whitespace around the token is ignored. |
+| `TokenFile` | — | Path of a file holding the token. Required when the sender is on; the daemon does not start without it. Whitespace around the token is ignored; the token itself is printable ASCII without spaces or line breaks. |
 | `PartBytes` | `0` | Size of the parts the sender serves, in bytes of keys and values. A part is stopped after twice this many bytes and continued by a new request. The datastore's parts hold at most about 1 MiB each, or about `PartBytes` when it is smaller. `0` uses the default of 128 MiB. |
 | `MaxKeyBytes` | `0` | Longest key the sender sends, in bytes. The sender leaves out an entry with a longer key and logs a warning for it. The importing indexer's `--max-key-bytes` must be at least as high. `0` uses the default of 4096. |
 

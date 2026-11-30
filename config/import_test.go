@@ -28,6 +28,8 @@ func TestImportReadToken(t *testing.T) {
 
 	_, err = Import{TokenFile: write("empty", " \n")}.ReadToken()
 	require.ErrorContains(t, err, "empty")
+	_, err = Import{TokenFile: write("two-lines", "old\nnew\n")}.ReadToken()
+	require.ErrorContains(t, err, "not printable ASCII")
 	_, err = Import{TokenFile: filepath.Join(dir, "missing")}.ReadToken()
 	require.Error(t, err)
 	_, err = Import{}.ReadToken()

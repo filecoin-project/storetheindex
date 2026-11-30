@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/ipni/go-indexer-core/importer/importhttp"
 	"github.com/ipni/storetheindex/internal/fsutil"
 )
 
@@ -53,8 +54,8 @@ func (c Import) ReadToken() (string, error) {
 		return "", fmt.Errorf("cannot read the import token: %w", err)
 	}
 	token := strings.TrimSpace(string(b))
-	if token == "" {
-		return "", fmt.Errorf("the import token file %s is empty", path)
+	if err := importhttp.CheckToken(token); err != nil {
+		return "", fmt.Errorf("the import token file %s: %w", path, err)
 	}
 	return token, nil
 }
