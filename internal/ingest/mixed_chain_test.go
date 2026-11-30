@@ -358,6 +358,18 @@ func syncChain(t *testing.T, te *testEnv) dagsync.SyncFinished {
 	return <-syncFinishedCh
 }
 
+// waitSyncStopReset waits until the worker has set dagsync's stop node back
+// from head. The worker does that after it sends the error event of head's
+// chain, and until then a sync of head finds head as its stop node, fetches
+// nothing and sends no SyncFinished.
+func waitSyncStopReset(t *testing.T, te *testEnv, head cid.Cid) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		lnk := te.ingester.sub.GetLatestSync(te.pubHost.ID())
+		return lnk == nil || lnk.(cidlink.Link).Cid != head
+	}, 10*time.Second, 10*time.Millisecond, "dagsync's stop node is still the failed head %s", head)
+}
+
 // waitChainEvent returns the terminal event of the chain with the given head:
 // an error event for that head, or the event for the head ad itself.
 func waitChainEvent(t *testing.T, events <-chan adProcessedEvent, head cid.Cid) adProcessedEvent {
@@ -544,8 +556,9 @@ func TestChainRefetchesCorruptAd(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, has)
 
-			// The worker set the stop node back, so this sync fetches the
-			// deleted ad again.
+			// The worker sets the stop node back, so this sync fetches the
+			// deleted ad again
+			waitSyncStopReset(t, te, head)
 			chainQueue <- syncChain(t, te)
 			require.NoError(t, waitChainEvent(t, events, head).err)
 			for _, ba := range chain {
@@ -1119,6 +1132,7 @@ func TestCorruptEntryChunkIsRefetched(t *testing.T) {
 	require.False(t, has)
 
 	failDS.setGetResult(datastore.Key{}, nil, nil)
+	waitSyncStopReset(t, te, head)
 	chainQueue <- syncChain(t, te)
 	require.NoError(t, waitChainEvent(t, events, head).err)
 	requireAdIndexedEventually(t, te, chain[0])
