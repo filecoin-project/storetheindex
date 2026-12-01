@@ -212,7 +212,7 @@ sequenceDiagram
   P->>WL: unprocessed ads of the chain
   WL->>WL: iterate ads oldest->newest, claim each run's provider, stop at first transient error
   WL->>Core: ingestAd -> index multihashes
-  WL-->>Sub: adProcessedEvent (per ad)
+  WL-->>Sub: adProcessedEvent (per ad, except the head)
   P-->>Sub: terminal adProcessedEvent (chain head, error if any)
 ```
 
@@ -251,7 +251,15 @@ one, and the active worker keeps draining until the slot is empty.
 5. Sends exactly one terminal `adProcessedEvent` on every return, with
    `headAdCid` set to the chain head and the chain's error, if any. On an error
    its `adCid` is the ad that failed. An explicit `Sync` waits for this event,
-   so it returns even when no ad of the chain was ingested.
+   so it returns even when no ad of the chain was ingested. It is the only
+   event that names the head as its `adCid`: the per-ad events leave out the
+   head, so a chain never sends a second event for it. A `Sync` can still
+   receive the terminal event of another chain of the same head, when that
+   event is sent after the `Sync` registers its listener and before its own
+   chain's. That chain may have been running when the `Sync` started, may
+   start from an announce or auto-sync before the `Sync`'s fetch takes the
+   publisher's sync gate, or may belong to an earlier `Sync` that returned
+   early.
 6. When the chain stops on an error and was not canceled, records the error
    (`recordChainError`) as the last error of every registered provider with
    an ad the chain did not ingest: the failed ad and the newer ones. A
@@ -459,7 +467,9 @@ After a content ad is processed successfully:
 - If a writable mirror is configured, the ad is written to a CAR file (or, if
   read from the same mirror, its temp data is cleaned up).
 - An `adProcessedEvent` is sent on `inEvents`, which `distributeEvents` fans out
-  to any `onAdProcessed` listeners (used by `Sync` to wait for completion).
+  to any `onAdProcessed` listeners (used by `Sync` to wait for completion),
+  for every ad except the chain head, whose event is the chain's terminal
+  event (`sendAdProcessed`).
 
 Errors are classified by `adIngestError` (`error.go`). Permanent errors
 (decoding, malformed, entry-chunk, content-not-found, and optionally a 500 on
@@ -634,7 +644,9 @@ case, or from an External CAR when re-mirroring onto a writable Main.
   `Subscriber.UnblockSync` after processing the queued `SyncFinished` event(s).
   Entry syncs (`SyncOneEntry`) are not gated. This prevents a new scan from
   contending with entry syncs for the same publisher on dagsync's per-publisher
-  `syncMutex`.
+  `syncMutex`. A failed sync releases the gate inside dagsync, so the worker
+  does not call `UnblockSync` for an event that carries an error: by then the
+  gate may belong to a later sync.
 - `distributeEvents` runs in its own goroutine, fanning ad-processed events out
   to `onAdProcessed` subscribers.
 
