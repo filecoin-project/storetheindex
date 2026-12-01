@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -14,11 +15,14 @@ import (
 	"github.com/cockroachdb/pebble/v2/bloom"
 	"github.com/ipfs/boxo/bootstrap"
 	"github.com/ipfs/boxo/peering"
+	"github.com/ipfs/go-datastore"
+	leveldb "github.com/ipfs/go-ds-leveldb"
 	logging "github.com/ipfs/go-log/v2"
 	"github.com/ipni/go-indexer-core"
 	"github.com/ipni/go-indexer-core/cache"
 	"github.com/ipni/go-indexer-core/cache/radixcache"
 	"github.com/ipni/go-indexer-core/engine"
+	"github.com/ipni/go-indexer-core/importer/importhttp"
 	"github.com/ipni/go-indexer-core/store/dhstore"
 	"github.com/ipni/go-indexer-core/store/memory"
 	"github.com/ipni/go-indexer-core/store/pebble"
@@ -27,11 +31,13 @@ import (
 	"github.com/ipni/storetheindex/config"
 	"github.com/ipni/storetheindex/internal/fsutil"
 	"github.com/ipni/storetheindex/internal/ingest"
+	"github.com/ipni/storetheindex/internal/migrate"
 	"github.com/ipni/storetheindex/internal/registry"
 	"github.com/ipni/storetheindex/internal/revision"
 	httpadmin "github.com/ipni/storetheindex/server/admin"
 	"github.com/ipni/storetheindex/server/carmirror"
 	httpfind "github.com/ipni/storetheindex/server/find"
+	"github.com/ipni/storetheindex/server/importsender"
 	httpingest "github.com/ipni/storetheindex/server/ingest"
 	"github.com/libp2p/go-libp2p"
 	"github.com/libp2p/go-libp2p/core/host"
@@ -82,6 +88,10 @@ var daemonFlags = []cli.Flag{
 	listenP2PFlag,
 	listenCarMirrorFlag,
 	&cli.BoolFlag{
+		Name:  "force-incomplete-migration",
+		Usage: "Start even when an import into this indexer (migrate-in) started and is not done. Its data is then incomplete.",
+	},
+	&cli.BoolFlag{
 		Name:     "watch-config",
 		Usage:    "Watch for changes to config file and automatically reload",
 		EnvVars:  []string{"STORETHEINDEX_WATCH_CONFIG"},
@@ -107,6 +117,12 @@ func daemonAction(cctx *cli.Context) error {
 	}
 
 	revision.Log(log, cctx.App.Version)
+
+	// Before any store opens, so that nothing writes to stores that hold
+	// part of an import
+	if err = checkMigration(cctx.Context, cfg.Datastore, cctx.Bool("force-incomplete-migration")); err != nil {
+		return err
+	}
 
 	var freezeDirs []string
 
@@ -338,6 +354,15 @@ func daemonAction(cctx *cli.Context) error {
 		}
 	}
 
+	// Create the import sender, which serves the datastore to an indexer
+	// that imports it
+	var importSvr *importhttp.Server
+	if cfg.Import.Enabled() {
+		if importSvr, err = newImportSender(cfg.Import, dstore); err != nil {
+			return err
+		}
+	}
+
 	reloadErrsChan := make(chan chan error, 1)
 
 	// Create admin HTTP server
@@ -357,7 +382,7 @@ func daemonAction(cctx *cli.Context) error {
 		}
 	}
 
-	svrErrChan := make(chan error, 4)
+	svrErrChan := make(chan error, 5)
 
 	log.Info("Starting http servers")
 	if findSvr != nil {
@@ -391,6 +416,14 @@ func daemonAction(cctx *cli.Context) error {
 		fmt.Println("CAR mirror server:\t", cfg.Addresses.CarMirror)
 	} else {
 		fmt.Println("CAR mirror server:\t disabled")
+	}
+	if importSvr != nil {
+		go func() {
+			svrErrChan <- importSvr.Serve()
+		}()
+		fmt.Println("Import sender:\t", cfg.Import.ListenAddr)
+	} else {
+		fmt.Println("Import sender:\t disabled")
 	}
 
 	reloadSig := make(chan os.Signal, 1)
@@ -518,6 +551,13 @@ func daemonAction(cctx *cli.Context) error {
 		}
 	}
 
+	if importSvr != nil {
+		if err = importSvr.Close(); err != nil {
+			log.Errorw("Error shutting down import sender", "err", err)
+			finalErr = ErrDaemonStop
+		}
+	}
+
 	if peeringService != nil {
 		peeringService.Stop()
 	}
@@ -560,6 +600,63 @@ func daemonAction(cctx *cli.Context) error {
 	return finalErr
 }
 
+// pebbleOptions returns the options that the daemon opens its pebble value
+// store with, from cfgIndexer
+func pebbleOptions(cfgIndexer config.Indexer) *pbl.Options {
+	// TODO: parameterize values and study what settings are right for sti
+
+	// Default options copied from cockroachdb with the addition of 1GiB cache.
+	// See:
+	// - https://github.com/cockroachdb/cockroach/blob/14d19acfdfbc8eb5074ddb38f29ed92c40fac35b/pkg/storage/pebble.go#L701
+	pebbleOpts := &pbl.Options{
+		BytesPerSync:                10 << 20, // 10 MiB
+		DisableWAL:                  cfgIndexer.PebbleDisableWAL,
+		L0CompactionThreshold:       2,
+		L0StopWritesThreshold:       1000,
+		LBaseMaxBytes:               64 << 20, // 64 MiB
+		CompactionConcurrencyRange:  func() (int, int) { return 1, 10 },
+		MemTableSize:                64 << 20, // 64 MiB
+		MemTableStopWritesThreshold: 4,
+		WALBytesPerSync:             10 << 20, // 10 MiB
+		WALMinSyncInterval:          func() time.Duration { return 30 * time.Second },
+	}
+	switch cfgIndexer.PebbleFormatMajorVersion {
+	case 0: // Use current format.
+	case -1:
+		// Pebble DB format configured to use latest. Automatically ratchet
+		// the database to the latest format. This may prevent downgrade.
+		pebbleOpts.FormatMajorVersion = pbl.FormatNewest
+	default:
+		// Use configured format.
+		pebbleOpts.FormatMajorVersion = pbl.FormatMajorVersion(cfgIndexer.PebbleFormatMajorVersion)
+		if pebbleOpts.FormatMajorVersion < pbl.FormatNewest {
+			// Pebble DB format is configured, but is not the latest.
+			log.Warnf("A newer pebble db format is available.\n"+
+				"  To upgrade, set the following in the Indexer config:\n"+
+				"    \"PebbleFormatMajorVersion\": %d", int(pbl.FormatNewest))
+		}
+	}
+
+	pebbleOpts.Experimental.ReadCompactionRate = 10 << 20 // 20 MiB
+
+	for i := range pebbleOpts.Levels {
+		pebbleOpts.Levels[i].BlockSize = 32 << 10       // 32 KiB
+		pebbleOpts.Levels[i].IndexBlockSize = 256 << 10 // 256 KiB
+		pebbleOpts.Levels[i].FilterPolicy = bloom.FilterPolicy(10)
+		pebbleOpts.Levels[i].FilterType = pbl.TableFilter
+	}
+	pebbleOpts.Levels[len(pebbleOpts.Levels)-1].FilterPolicy = nil
+	pebbleOpts.Cache = pbl.NewCache(int64(cfgIndexer.PebbleBlockCacheSize))
+	pebbleOpts.EnsureDefaults()
+	return pebbleOpts
+}
+
+// defaultPebbleOptions returns the options that the daemon opens its pebble
+// value store with when its Indexer config has the defaults
+func defaultPebbleOptions() *pbl.Options {
+	return pebbleOptions(config.NewIndexer())
+}
+
 func createValueStore(ctx context.Context, cfgIndexer config.Indexer) (indexer.Interface, int, string, error) {
 	var dir string
 	var err error
@@ -585,51 +682,7 @@ func createValueStore(ctx context.Context, cfgIndexer config.Indexer) (indexer.I
 			return nil, 0, "", err
 		}
 
-		// TODO: parameterize values and study what settings are right for sti
-
-		// Default options copied from cockroachdb with the addition of 1GiB cache.
-		// See:
-		// - https://github.com/cockroachdb/cockroach/blob/14d19acfdfbc8eb5074ddb38f29ed92c40fac35b/pkg/storage/pebble.go#L701
-		pebbleOpts := &pbl.Options{
-			BytesPerSync:                10 << 20, // 10 MiB
-			DisableWAL:                  cfgIndexer.PebbleDisableWAL,
-			L0CompactionThreshold:       2,
-			L0StopWritesThreshold:       1000,
-			LBaseMaxBytes:               64 << 20, // 64 MiB
-			CompactionConcurrencyRange:  func() (int, int) { return 1, 10 },
-			MemTableSize:                64 << 20, // 64 MiB
-			MemTableStopWritesThreshold: 4,
-			WALBytesPerSync:             10 << 20, // 10 MiB
-			WALMinSyncInterval:          func() time.Duration { return 30 * time.Second },
-		}
-		switch cfgIndexer.PebbleFormatMajorVersion {
-		case 0: // Use current format.
-		case -1:
-			// Pebble DB format configured to use latest. Automatically ratchet
-			// the database to the latest format. This may prevent downgrade.
-			pebbleOpts.FormatMajorVersion = pbl.FormatNewest
-		default:
-			// Use configured format.
-			pebbleOpts.FormatMajorVersion = pbl.FormatMajorVersion(cfgIndexer.PebbleFormatMajorVersion)
-			if pebbleOpts.FormatMajorVersion < pbl.FormatNewest {
-				// Pebble DB format is configured, but is not the latest.
-				log.Warnf("A newer pebble db format is available.\n"+
-					"  To upgrade, set the following in the Indexer config:\n"+
-					"    \"PebbleFormatMajorVersion\": %d", int(pbl.FormatNewest))
-			}
-		}
-
-		pebbleOpts.Experimental.ReadCompactionRate = 10 << 20 // 20 MiB
-
-		for i := range pebbleOpts.Levels {
-			pebbleOpts.Levels[i].BlockSize = 32 << 10       // 32 KiB
-			pebbleOpts.Levels[i].IndexBlockSize = 256 << 10 // 256 KiB
-			pebbleOpts.Levels[i].FilterPolicy = bloom.FilterPolicy(10)
-			pebbleOpts.Levels[i].FilterType = pbl.TableFilter
-		}
-		pebbleOpts.Levels[len(pebbleOpts.Levels)-1].FilterPolicy = nil
-		pebbleOpts.Cache = pbl.NewCache(int64(cfgIndexer.PebbleBlockCacheSize))
-		pebbleOpts.EnsureDefaults()
+		pebbleOpts := pebbleOptions(cfgIndexer)
 
 		var storeOpts []pebble.Option
 		if cfgIndexer.Metering != nil && cfgIndexer.Metering.Enabled {
@@ -655,6 +708,27 @@ func createValueStore(ctx context.Context, cfgIndexer config.Indexer) (indexer.I
 		return nil, 0, "", fmt.Errorf("cannot create %s value store: %w", cfgIndexer.ValueStoreType, err)
 	}
 	return vs, minKeyLen, dir, nil
+}
+
+// migrateLoggers are the loggers of the import's own logs
+var migrateLoggers = []string{"indexer", "indexer/migrate"}
+
+// setMigrateLogLevels sets the log levels of --log-level and
+// --log-level-other. A GOLOG_LOG_LEVEL in the environment is kept unless
+// either flag is given.
+func setMigrateLogLevels(cctx *cli.Context) error {
+	if os.Getenv("GOLOG_LOG_LEVEL") != "" && !cctx.IsSet("log-level") && !cctx.IsSet("log-level-other") {
+		return nil
+	}
+	if err := logging.SetLogLevel("*", cctx.String("log-level-other")); err != nil {
+		return fmt.Errorf("bad --log-level-other: %w", err)
+	}
+	for _, name := range migrateLoggers {
+		if err := logging.SetLogLevel(name, cctx.String("log-level")); err != nil {
+			return fmt.Errorf("bad --log-level: %w", err)
+		}
+	}
+	return nil
 }
 
 func setLoggingConfig(cfgLogging config.Logging) error {
@@ -767,4 +841,42 @@ func reloadPeering(cfg config.Peering, peeringService *peering.PeeringService, p
 	}
 
 	return peeringService, nil
+}
+
+// newImportSender returns the import sender of cfg for dstore, which must
+// be a LevelDB datastore. cfg.ListenAddr is a multiaddr or a "host:port".
+func newImportSender(cfg config.Import, dstore datastore.Batching) (*importhttp.Server, error) {
+	listen := cfg.ListenAddr
+	if strings.HasPrefix(listen, "/") {
+		netAddr, err := mautil.MultiaddrStringToNetAddr(listen)
+		if err != nil {
+			return nil, fmt.Errorf("bad import listen address %s: %w", listen, err)
+		}
+		listen = netAddr.String()
+	}
+	token, err := cfg.ReadToken()
+	if err != nil {
+		return nil, err
+	}
+	ds, ok := dstore.(*leveldb.Datastore)
+	if !ok {
+		return nil, fmt.Errorf("the import sender needs a LevelDB datastore, not %T", dstore)
+	}
+	return importsender.New(listen, ds, token, cfg.PartBytes, cfg.MaxKeyBytes)
+}
+
+// checkMigration refuses an indexer whose datastore holds an import that
+// started and is not done, unless force is set
+func checkMigration(ctx context.Context, cfg config.Datastore, force bool) error {
+	ds, _, err := createDatastore(ctx, cfg.Dir, cfg.Type, false)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = ds.Close() }()
+	err = migrate.CheckFinished(ctx, ds)
+	if err != nil && force {
+		log.Warnw("Starting on an import that is not done, or whose state cannot be read; its data may be incomplete", "err", err)
+		return nil
+	}
+	return err
 }
