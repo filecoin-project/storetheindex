@@ -644,7 +644,9 @@ case, or from an External CAR when re-mirroring onto a writable Main.
   `Subscriber.UnblockSync` after processing the queued `SyncFinished` event(s).
   Entry syncs (`SyncOneEntry`) are not gated. This prevents a new scan from
   contending with entry syncs for the same publisher on dagsync's per-publisher
-  `syncMutex`.
+  `syncMutex`. A failed sync releases the gate inside dagsync, so the worker
+  does not call `UnblockSync` for an event that carries an error: by then the
+  gate may belong to a later sync.
 - `distributeEvents` runs in its own goroutine, fanning ad-processed events out
   to `onAdProcessed` subscribers.
 

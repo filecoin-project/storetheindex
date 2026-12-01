@@ -1153,7 +1153,8 @@ func (ing *Ingester) ingestWorkerWorkUnit(ctx context.Context, event dagsync.Syn
 			log.Debug("Setting last error for provider", "worker", wkrNum, "provider", provID, "publisher", pubID)
 			ing.reg.SetLastError(provID, event.Err)
 		}
-		ing.sub.UnblockSync(pubID)
+		// dagsync releases the publisher's sync gate itself when a sync
+		// fails, so the gate may now belong to a later sync
 		return
 	}
 
