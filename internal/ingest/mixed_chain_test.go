@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -355,7 +356,33 @@ func syncChain(t *testing.T, te *testEnv) dagsync.SyncFinished {
 	defer cncl()
 	_, err := te.ingester.sub.SyncAdChain(t.Context(), publisherAddrInfo(te))
 	require.NoError(t, err)
-	return <-syncFinishedCh
+	return waitSyncFinished(t, syncFinishedCh)
+}
+
+// waitSyncFinished returns the next event of syncFinishedCh, and fails the
+// test when none arrives in time. A sync that finds the chain's head as its
+// stop node fetches nothing and sends none (see waitSyncStopReset).
+func waitSyncFinished(t *testing.T, syncFinishedCh <-chan dagsync.SyncFinished) dagsync.SyncFinished {
+	t.Helper()
+	select {
+	case event := <-syncFinishedCh:
+		return event
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "no SyncFinished for the sync; did it find the chain's head as its stop node?")
+		return dagsync.SyncFinished{}
+	}
+}
+
+// waitSyncStopReset waits until the worker has set dagsync's stop node back
+// from head. The worker does that after it sends the error event of head's
+// chain, and until then a sync of head finds head as its stop node, fetches
+// nothing and sends no SyncFinished.
+func waitSyncStopReset(t *testing.T, te *testEnv, head cid.Cid) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		lnk := te.ingester.sub.GetLatestSync(te.pubHost.ID())
+		return lnk == nil || lnk.(cidlink.Link).Cid != head
+	}, 10*time.Second, 10*time.Millisecond, "dagsync's stop node is still the failed head %s", head)
 }
 
 // waitChainEvent returns the terminal event of the chain with the given head:
@@ -544,8 +571,9 @@ func TestChainRefetchesCorruptAd(t *testing.T) {
 			require.NoError(t, err)
 			require.False(t, has)
 
-			// The worker set the stop node back, so this sync fetches the
-			// deleted ad again.
+			// The worker sets the stop node back, so this sync fetches the
+			// deleted ad again
+			waitSyncStopReset(t, te, head)
 			chainQueue <- syncChain(t, te)
 			require.NoError(t, waitChainEvent(t, events, head).err)
 			for _, ba := range chain {
@@ -875,6 +903,48 @@ func TestTerminalEventForChainWithNothingToIngest(t *testing.T) {
 	}
 }
 
+// TestOneEventForChainHead checks that a chain sends one event for each of its
+// ads and none after the head's, which is the chain's terminal event.
+func TestOneEventForChainHead(t *testing.T) {
+	te := setupTestEnv(t, true)
+	chainQueue := runWorkersByHand(te)
+
+	chain := buildMixedChain(t, te.publisherLinkSys, []mixedAd{
+		{key: te.publisherPriv, contextID: "a1"},
+		{key: te.publisherPriv, contextID: "a2"},
+		{key: te.publisherPriv, contextID: "a3"},
+	})
+	head := chain[len(chain)-1].cid
+	te.publisher.SetRoot(head)
+
+	syncFinished := syncChain(t, te)
+	events, cnclEvents := te.ingester.onAdProcessed(te.pubHost.ID())
+	defer cnclEvents()
+	chainQueue <- syncFinished
+
+	// The ads are processed oldest first, so the head's event comes last
+	seen := make(map[cid.Cid]int)
+	timeout := time.After(10 * time.Second)
+	for seen[head] == 0 {
+		select {
+		case event := <-events:
+			require.NoError(t, event.err)
+			require.Equal(t, head, event.headAdCid)
+			seen[event.adCid]++
+		case <-timeout:
+			require.FailNow(t, "no event for the chain head")
+		}
+	}
+	select {
+	case event := <-events:
+		require.FailNow(t, "an event after the head's", "adCid %s", event.adCid)
+	case <-time.After(500 * time.Millisecond):
+	}
+	for _, ba := range chain {
+		require.Equal(t, 1, seen[ba.cid], "events for %s", ba.cid)
+	}
+}
+
 func newClaimTestIngester() *Ingester {
 	return &Ingester{
 		providersBusy:    make(map[peer.ID]chan struct{}),
@@ -1119,6 +1189,7 @@ func TestCorruptEntryChunkIsRefetched(t *testing.T) {
 	require.False(t, has)
 
 	failDS.setGetResult(datastore.Key{}, nil, nil)
+	waitSyncStopReset(t, te, head)
 	chainQueue <- syncChain(t, te)
 	require.NoError(t, waitChainEvent(t, events, head).err)
 	requireAdIndexedEventually(t, te, chain[0])
@@ -1152,4 +1223,82 @@ func TestMixedChainProviderLag(t *testing.T) {
 		require.Equal(t, ba.cid, info.LastAdvertisement)
 		require.Zero(t, info.Lag)
 	}
+}
+
+// TestFailedSyncKeepsLaterSyncGate checks that the worker leaves the
+// publisher's sync gate alone when it gets the event of a failed sync. dagsync
+// has released that sync's gate already, so the gate may belong to a later
+// sync whose chain is not ingested yet.
+func TestFailedSyncKeepsLaterSyncGate(t *testing.T) {
+	te := setupTestEnv(t, true)
+	chainQueue := runWorkersByHand(te)
+	events, cnclEvents := te.ingester.onAdProcessed(te.pubHost.ID())
+	defer cnclEvents()
+
+	chain := buildMixedChain(t, te.publisherLinkSys, []mixedAd{
+		{key: te.publisherPriv, contextID: "a1"},
+		{key: te.publisherPriv, contextID: "a2"},
+		{key: te.publisherPriv, contextID: "a3"},
+	})
+
+	// Ingest the first ad, so that the publisher's provider is registered
+	te.publisher.SetRoot(chain[0].cid)
+	chainQueue <- syncChain(t, te)
+	require.NoError(t, waitChainEvent(t, events, chain[0].cid).err)
+
+	// This sync holds the gate until its chain is ingested
+	te.publisher.SetRoot(chain[1].cid)
+	held := syncChain(t, te)
+
+	// The event of an earlier sync that failed reaches the worker
+	syncErr := errors.New("injected sync error")
+	chainQueue <- dagsync.SyncFinished{Cid: chain[0].cid, PeerID: te.pubHost.ID(), Err: syncErr}
+	require.Eventually(t, func() bool {
+		info, ok := te.reg.ProviderInfo(chain[0].provider)
+		return ok && strings.Contains(info.LastError, syncErr.Error())
+	}, 10*time.Second, 10*time.Millisecond)
+
+	// The gate is still held, so a fetch of a newer head waits for it. The
+	// head is given, so the timeout covers only the wait for the gate.
+	ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	_, err := te.ingester.sub.SyncAdChain(ctx, publisherAddrInfo(te), dagsync.WithHeadAdCid(chain[2].cid))
+	require.ErrorContains(t, err, "waiting for processing")
+
+	chainQueue <- held
+	require.NoError(t, waitChainEvent(t, events, chain[1].cid).err)
+}
+
+// TestFailedAnnounceReleasesSyncGate checks that a sync can fetch after an
+// announced sync fails. The worker leaves the gate alone for a failed sync,
+// so this depends on dagsync releasing the gate itself.
+func TestFailedAnnounceReleasesSyncGate(t *testing.T) {
+	te := setupTestEnv(t, true)
+
+	chain := buildMixedChain(t, te.publisherLinkSys, []mixedAd{
+		{key: te.publisherPriv, contextID: "a1"},
+		{key: te.publisherPriv, contextID: "a2"},
+	})
+
+	// Ingest the first ad, so that the publisher's provider is registered
+	te.publisher.SetRoot(chain[0].cid)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	_, err := te.ingester.Sync(ctx, publisherAddrInfo(te), 0, false, cid.Undef)
+	require.NoError(t, err)
+
+	// The publisher does not have the announced ad, so its sync fails
+	err = te.ingester.Announce(t.Context(), random.Cids(1)[0], publisherAddrInfo(te))
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		info, ok := te.reg.ProviderInfo(chain[0].provider)
+		return ok && info.LastError != ""
+	}, 10*time.Second, 10*time.Millisecond)
+
+	te.publisher.SetRoot(chain[1].cid)
+	ctx, cancel = context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	c, err := te.ingester.Sync(ctx, publisherAddrInfo(te), 0, false, cid.Undef)
+	require.NoError(t, err)
+	require.Equal(t, chain[1].cid, c)
 }
