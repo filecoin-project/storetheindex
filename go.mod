@@ -23,9 +23,9 @@ require (
 	github.com/ipld/go-car/v2 v2.17.0
 	github.com/ipld/go-ipld-adl-hamt v0.0.0-20260222154722-ce9668eed83c
 	github.com/ipld/go-ipld-prime v0.24.0
-	github.com/ipni/go-indexer-core v0.9.8-0.20261023102856-d7e6f931d32d
-	github.com/ipni/go-libipni v0.9.1-0.20261112204532-29218c8ea47e
-	github.com/ipni/relayx v1.0.7-0.20261023103413-8fa72f40fc0a
+	github.com/ipni/go-indexer-core v0.10.0
+	github.com/ipni/go-libipni v0.10.0
+	github.com/ipni/relayx v1.1.0
 	github.com/libp2p/go-libp2p v0.51.0
 	github.com/multiformats/go-multiaddr v0.16.1
 	github.com/multiformats/go-multicodec v0.10.0
@@ -126,7 +126,7 @@ require (
 	github.com/minio/minlz v1.1.1 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
 	github.com/moby/sys/sequential v0.7.0 // indirect
-	github.com/mr-tron/base58 v1.3.0 // indirect
+	github.com/mr-tron/base58 v1.3.1 // indirect
 	github.com/multiformats/go-base32 v0.1.0 // indirect
 	github.com/multiformats/go-base36 v0.2.0 // indirect
 	github.com/multiformats/go-multiaddr-dns v0.6.0 // indirect
@@ -199,3 +199,5 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	lukechampine.com/blake3 v1.4.1 // indirect
 )
+
+exclude github.com/gabriel-vasile/mimetype v1.4.15
