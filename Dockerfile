@@ -1,4 +1,6 @@
-FROM golang:1.26-bookworm AS builder
+FROM golang:1.27-bookworm AS builder
+# Let go.mod's go line pull a newer patch toolchain if this image is older.
+ENV GOTOOLCHAIN=auto
 
 WORKDIR /storetheindex
 COPY go.* .
