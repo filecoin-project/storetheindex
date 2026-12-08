@@ -345,12 +345,12 @@ github.com/ipld/go-ipld-prime v0.24.0 h1:6th8Z6Peh5bCWuRAVZcDO1sHzZdVF6F2cCCDG36
 github.com/ipld/go-ipld-prime v0.24.0/go.mod h1:DYZxr/5caLNFbcuU6zLOgwSW7CgUEoC4wJiZMEU8Zhs=
 github.com/ipld/go-ipld-prime/storage/bsadapter v0.0.0-20250821084354-a425e60cd714 h1:cqNk8PEwHnK0vqWln+U/YZhQc9h2NB3KjUjDPZo5Q2s=
 github.com/ipld/go-ipld-prime/storage/bsadapter v0.0.0-20250821084354-a425e60cd714/go.mod h1:ZEUdra3CoqRVRYgAX/jAJO9aZGz6SKtKEG628fHHktY=
-github.com/ipni/go-indexer-core v0.10.0 h1:nrWTwZ+0xDL8x8W9rGL+fL6ICvPv8SUyx++/k17XoFc=
-github.com/ipni/go-indexer-core v0.10.0/go.mod h1:/tkmWVO3J7Wqr/PSWDMNir1hxCZqvJCHBGo1n3fXPcY=
+github.com/ipni/go-indexer-core v0.11.0 h1:rAiy6fwYVs8nIr0jpNyPbUNFsWK5M55FZnoT8YAg80s=
+github.com/ipni/go-indexer-core v0.11.0/go.mod h1:/tkmWVO3J7Wqr/PSWDMNir1hxCZqvJCHBGo1n3fXPcY=
 github.com/ipni/go-libipni v0.10.0 h1:gNcdvhcaEpjcefnrSImDrvO/m4s4USInMNbKGqL8mnY=
 github.com/ipni/go-libipni v0.10.0/go.mod h1:3WnFRnpSIV4AA2lshXZU0IuBRmwWpbJulfotIOX3o+M=
-github.com/ipni/relayx v1.1.0 h1:2BkZ4WxJ8lvD4edfqLfr89Hrjg3bEe/xU2A8e+jcvi8=
-github.com/ipni/relayx v1.1.0/go.mod h1:fAN74rvLWDCvTTYf1eGoRK6fFNwRu2WAVkcb7xACvFQ=
+github.com/ipni/relayx v1.2.0 h1:lEYXjtUdhXEuSNbUq9Akh0MUJyb/c1zoXvUXG/RpLFc=
+github.com/ipni/relayx v1.2.0/go.mod h1:S3oYv8U84DpvyN3+ik/jpFezFybkwFYXcUwKlIsSW/w=
 github.com/jackpal/go-nat-pmp v1.0.2 h1:KzKSgb7qkJvOUTqYl9/Hg/me3pWgBmERKrTGD7BdWus=
 github.com/jackpal/go-nat-pmp v1.0.2/go.mod h1:QPH045xvCAeXUZOxsnwmrtiCoxIr9eob+4orBN1SBKc=
 github.com/jbenet/go-temp-err-catcher v0.1.0 h1:zpb3ZH6wIE8Shj2sKS+khgRvf7T7RABoLk/+KKHggpk=
