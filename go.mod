@@ -23,9 +23,9 @@ require (
 	github.com/ipld/go-car/v2 v2.17.0
 	github.com/ipld/go-ipld-adl-hamt v0.0.0-20260222154722-ce9668eed83c
 	github.com/ipld/go-ipld-prime v0.24.0
-	github.com/ipni/go-indexer-core v0.10.0
+	github.com/ipni/go-indexer-core v0.11.0
 	github.com/ipni/go-libipni v0.10.0
-	github.com/ipni/relayx v1.1.0
+	github.com/ipni/relayx v1.2.0
 	github.com/libp2p/go-libp2p v0.51.0
 	github.com/multiformats/go-multiaddr v0.16.1
 	github.com/multiformats/go-multicodec v0.10.0
