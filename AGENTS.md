@@ -31,7 +31,7 @@ make all        # vet + test + build
 
 Notes:
 
-- Go version is pinned in [`go.mod`](go.mod) (currently `go 1.26`).
+- Go version is pinned in [`go.mod`](go.mod).
 - Always run `gofmt -w` on every Go file you create or modify before finishing.
   Unformatted code fails CI. Prefer `gofmt -w <files...>` on the touched files
   (or `gofmt -w .` for a broad sweep) after editing.

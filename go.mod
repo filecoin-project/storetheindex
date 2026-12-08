@@ -1,6 +1,6 @@
 module github.com/ipni/storetheindex
 
-go 1.26.6
+go 1.27.5
 
 require (
 	contrib.go.opencensus.io/exporter/prometheus v0.4.2
