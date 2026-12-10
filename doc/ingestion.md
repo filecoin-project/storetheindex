@@ -183,7 +183,16 @@ Advertisement blocks are stored via the link system write opener
 
 1. decodes the node,
 2. if it is an advertisement, calls `verifyAdvertisement` (schema validation +
-   signature verification); a bad signature aborts the exchange,
+   signature verification); a bad signature, or a signer that is neither the
+   provider nor a publisher the policy allows for it, aborts the exchange.
+   Each signature check increments `ingest/adsigner`
+   (`storetheindex_ingest_adsigner`) tagged with `signer`: `provider` (signed
+   by the provider), `allowed_publisher` (signed by another key the policy
+   allows), `not_allowed` (rejected), `invalid` (the signature does not
+   verify; rejected) or `bad_provider` (the provider is not a valid peer ID,
+   so the signer cannot be checked against it; rejected before the signature
+   is checked). It counts checks, not distinct ads: an ad fetched again is
+   counted again,
 3. attributes downloaded bytes to the publisher's sync status if a byte counter
    is present in the context,
 4. writes the block to the temporary datastore (`dsTmp`).

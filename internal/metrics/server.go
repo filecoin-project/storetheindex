@@ -19,6 +19,27 @@ var (
 	Method, _   = tag.NewKey("method")
 	AdSource, _ = tag.NewKey("adSource")
 	Location, _ = tag.NewKey("location")
+	// Signer is the result of checking who signed an advertisement.
+	Signer, _ = tag.NewKey("signer")
+)
+
+// Values of the Signer tag.
+const (
+	// SignerProvider: the advertisement is signed by its provider.
+	SignerProvider = "provider"
+	// SignerAllowedPublisher: the advertisement is signed by another key,
+	// which the policy allows to publish for the provider.
+	SignerAllowedPublisher = "allowed_publisher"
+	// SignerNotAllowed: the advertisement is signed by another key, which the
+	// policy does not allow to publish for the provider. It is rejected.
+	SignerNotAllowed = "not_allowed"
+	// SignerInvalid: the advertisement's signature does not verify. It is
+	// rejected.
+	SignerInvalid = "invalid"
+	// SignerBadProvider: the advertisement's provider is not a valid peer ID,
+	// so its signer cannot be checked against it. It is rejected before its
+	// signature is checked.
+	SignerBadProvider = "bad_provider"
 )
 
 // Measures
@@ -41,6 +62,7 @@ var (
 	PercentUsage           = stats.Float64("ingest/percentusage", "Percent usage of storage available in value store", stats.UnitDimensionless)
 	NonRemoveAdCount       = stats.Int64("ingest/nonremoveadcount", "Number of non-removal advertisements", stats.UnitDimensionless)
 	RemoveAdCount          = stats.Int64("ingest/removeadcount", "Number of removal advertisements", stats.UnitDimensionless)
+	AdSignerCount          = stats.Int64("ingest/adsigner", "Number of advertisement signature checks, by who signed the advertisement", stats.UnitDimensionless)
 )
 
 // Views
@@ -124,6 +146,11 @@ var (
 		Measure:     RemoveAdCount,
 		Aggregation: view.LastValue(),
 	}
+	AdSignerView = &view.View{
+		Measure:     AdSignerCount,
+		Aggregation: view.Count(),
+		TagKeys:     []tag.Key{Signer},
+	}
 )
 
 var log = logging.Logger("indexer/metrics")
@@ -150,6 +177,7 @@ func Start(views []*view.View) http.Handler {
 		percentUsageView,
 		nonRemoveAdCountView,
 		removeAdCountView,
+		AdSignerView,
 	)
 	if err != nil {
 		log.Errorf("cannot register metrics default views: %s", err)
