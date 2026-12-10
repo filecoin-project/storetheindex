@@ -166,29 +166,45 @@ func verifyAdvertisement(n ipld.Node, reg *registry.Registry) (peer.ID, error) {
 		return "", errBadAdvert
 	}
 
+	// Get provider ID from advertisement. Without it, the signer cannot be
+	// checked against the provider, so the signature is not checked either.
+	provID, err := peer.Decode(ad.Provider)
+	if err != nil {
+		log.Errorw("Cannot get provider from advertisement", "err", err)
+		recordAdSigner(metrics.SignerBadProvider)
+		return "", errBadAdvert
+	}
+
 	// Verify advertisement signature.
 	signerID, err := ad.VerifySignature()
 	if err != nil {
 		// stop exchange, verification of signature failed.
 		log.Errorw("Advertisement signature verification failed", "err", err)
+		recordAdSigner(metrics.SignerInvalid)
 		return "", errInvalidAdvertSignature
-	}
-
-	// Get provider ID from advertisement.
-	provID, err := peer.Decode(ad.Provider)
-	if err != nil {
-		log.Errorw("Cannot get provider from advertisement", "err", err, "signer", signerID)
-		return "", errBadAdvert
 	}
 
 	// Verify that the advertisement is signed by the provider or by an allowed
 	// publisher.
-	if signerID != provID && !reg.PublishAllowed(signerID, provID) {
+	switch {
+	case signerID == provID:
+		recordAdSigner(metrics.SignerProvider)
+	case reg.PublishAllowed(signerID, provID):
+		recordAdSigner(metrics.SignerAllowedPublisher)
+	default:
 		log.Errorw("Advertisement not signed by provider or allowed publisher", "provider", ad.Provider, "signer", signerID)
+		recordAdSigner(metrics.SignerNotAllowed)
 		return "", errPublishNotAllowed
 	}
 
 	return provID, nil
+}
+
+// recordAdSigner counts a signature check of an advertisement by its result.
+func recordAdSigner(result string) {
+	_ = stats.RecordWithTags(context.Background(),
+		[]tag.Mutator{tag.Upsert(metrics.Signer, result)},
+		metrics.AdSignerCount.M(1))
 }
 
 // adExtendedProviders returns the extended providers of ad for the registry,
