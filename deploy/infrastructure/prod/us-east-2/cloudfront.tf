@@ -90,8 +90,9 @@ resource "aws_cloudfront_distribution" "cdn" {
   }
 
   custom_error_response {
-    error_code            = 404
-    error_caching_min_ttl = 1200
+    error_code = 404
+    # At most the shortest s-maxage the origin sends, so it is kept.
+    error_caching_min_ttl = 1080
     response_code         = 0
   }
 
@@ -355,7 +356,8 @@ resource "aws_cloudfront_cache_policy" "lookup" {
 
   # We have to set non-zero TTL values because otherwise CloudFront won't let 
   # the query strings settings to be configured.
-  min_ttl     = 1200
+  # min_ttl is at most the shortest s-maxage the origin sends, so it is kept.
+  min_ttl     = 1080
   default_ttl = 7200
   max_ttl     = 86400
 
@@ -384,7 +386,8 @@ resource "aws_cloudfront_cache_policy" "lookup" {
 resource "aws_cloudfront_cache_policy" "delegated_routing" {
   name = "delegated_routing"
 
-  min_ttl     = 1200
+  # min_ttl is at most the shortest s-maxage the origin sends, so it is kept.
+  min_ttl     = 1080
   default_ttl = 7200
   max_ttl     = 86400
 
